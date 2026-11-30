@@ -9,8 +9,7 @@ INS = ROOT / "installer"
 PAYLOAD = INS / "payload.zip"
 
 SKIP_DIRS = {"projects", "logs", "models", "__pycache__", "installer", ".git"}
-SKIP_FILES = {"_c.js", "_check.py", "_mem.py", "_shot.py", "_switch.py", "_ensure.py",
-              "_hud_shot.py", "_hud_open.py", "_demo.py"}
+SKIP_FILES = {"_c.js"}
 
 
 def build_payload():
@@ -24,7 +23,7 @@ def build_payload():
             rel = p.relative_to(ROOT)
             if any(part in SKIP_DIRS for part in rel.parts):
                 continue
-            if p.name in SKIP_FILES or p.suffix == ".pyc":
+            if p.name in SKIP_FILES or p.suffix == ".pyc" or p.name.startswith("_"):
                 continue
             if p.suffix == ".gguf":
                 continue
