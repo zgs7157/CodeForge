@@ -84,7 +84,7 @@ app/accounts.py    本机账号（PBKDF2 加盐）+ 档案包导出/导入
 app/catalog.py     硬件探测 + 模型候选打分 + ModelScope 下载 + 切换配置
 app/hud.py         tkinter 悬浮窗（DPI 感知、置顶可拖、单实例锁）
 app/web/index.html 单文件深色 GUI
-tests/             pytest 安全闸门、黑名单、账号与档案迁移单测
+tests/             pytest 安全闸门、黑名单、账号与档案迁移、项目管理单测
 .github/workflows/ CI 自动跑单测
 installer/         tkinter 安装向导 + PyInstaller 打包脚本
 docs/              GitHub Pages 官网与下载页
