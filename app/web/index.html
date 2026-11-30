@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="cf-token" content="__CF_TOKEN__">
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <title>CodeForge · 铸码工坊</title>
 <style>
@@ -45,7 +46,8 @@ main{display:grid;grid-template-columns:232px 432px 1fr;height:calc(100% - 58px)
 .set-content{padding:6px 14px;overflow:auto;min-width:0}
 .set-pane{display:none}
 .set-pane.on{display:block}
-.side-user{margin-top:auto;display:flex;align-items:center;gap:9px;padding:9px 8px;border-top:1px solid var(--line)}
+.side-user{margin-top:auto;display:flex;align-items:center;gap:9px;padding:9px 8px;border-top:1px solid var(--line);cursor:pointer;border-radius:9px}
+.side-user:hover{background:rgba(255,255,255,.04)}
 .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:13px;color:#fff;flex:0 0 auto}
 .side-user .uname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .side-gear{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px;padding:4px;border-radius:7px}
@@ -180,7 +182,7 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
     <div class="side-sec side-arch">归档</div>
     <div class="side-list" id="sideArchive"></div>
     <button class="side-clear" id="btnClearProjects">清理历史项目</button>
-    <div class="side-user">
+    <div class="side-user" id="sideUser">
       <div class="avatar" id="sideAvatar">?</div>
       <span class="uname" id="sideUserName">未登录</span>
       <button class="side-gear" id="sideSettings" title="设置与账号">⚙</button>
@@ -305,7 +307,7 @@ const STAGES_AGENT=[["plan","接管电脑"],["generate","思考决策"],["action
 let STAGES=STAGES_CODE;
 const $=id=>document.getElementById(id);
 let state={taskId:null,files:{},current:null,busy:false,project:null,entry:"main.py",logo:false,mode:"code",agent:false,pending:null,user:null};
-let TOKEN="";
+let TOKEN=document.querySelector('meta[name="cf-token"]')?.content||"";
 let SESSION=localStorage.getItem("cf-session")||"";
 async function apiFetch(url,opts={}){
   opts.headers=Object.assign({"Content-Type":"application/json"},opts.headers||{});
@@ -314,7 +316,6 @@ async function apiFetch(url,opts={}){
   return fetch(url,opts);
 }
 function saveSession(tok,name){SESSION=tok||"";if(SESSION)localStorage.setItem("cf-session",SESSION);else localStorage.removeItem("cf-session");state.user=name||null;}
-(async()=>{try{const r=await fetch("/api/boot");const j=await r.json();TOKEN=j.token||"";}catch(e){}})();
 (async()=>{try{const r=await apiFetch("/api/account/me");const j=await r.json();if(j.name){state.user=j.name;}}catch(e){}})();
 const PREF_KEY="cf-prefs";
 function loadPrefs(){try{return JSON.parse(localStorage.getItem(PREF_KEY)||"{}");}catch(e){return {};}}
@@ -584,6 +585,7 @@ $("btnRun").onclick=start;
 $("btnNew").onclick=newTask;
 $("btnSideNew").onclick=newTask;
 $("sideSettings").onclick=openModels;
+$("sideUser").onclick=openModels;
 $("btnClearProjects").onclick=async()=>{
   if(!confirm("清理所有未归档的历史项目？归档保留，此操作不可恢复。"))return;
   const j=await apiPost("/api/projects/clear",{});
@@ -649,7 +651,8 @@ function accountLoggedIn(name){
     <button class="mbtn" id="btnImport">导入档案包</button>
     <button class="mbtn" id="btnLogout">退出</button>
     <input type="file" id="importFile" accept="application/json,.json" style="display:none">
-  </div>`;
+  </div>
+  <div class="cfg-hint">账号只保存偏好与档案；项目都存在本机，不按账号隔离。档案包含登录凭据，请勿上传或公开分享。</div>`;
 }
 function renderSettings(){
   renderAccount();renderSource();renderApiKey();renderGeneral();
@@ -675,11 +678,23 @@ function renderSource(){
    <div class="cfg-hint">切到云端后，在「API Key」页填接口信息；本地模型在「本地模型」页管理。</div></div>`;
   document.querySelectorAll('input[name="engineMode"]').forEach(r=>r.onchange=saveSource);
 }
+const CLOUD_PRESETS={
+  deepseek:{label:"DeepSeek", base:"https://api.deepseek.com", model:"deepseek-chat"},
+  moonshot:{label:"Moonshot Kimi", base:"https://api.moonshot.cn/v1", model:"moonshot-v1-8k"},
+  zhipu:{label:"智谱 GLM", base:"https://open.bigmodel.cn/api/paas/v4", model:"glm-4-flash"},
+  qwen:{label:"通义千问 DashScope", base:"https://dashscope.aliyuncs.com/compatible-mode/v1", model:"qwen-plus"},
+  openai:{label:"OpenAI", base:"https://api.openai.com/v1", model:"gpt-4o-mini"},
+  openrouter:{label:"OpenRouter", base:"https://openrouter.ai/api/v1", model:"openai/gpt-4o-mini"},
+  custom:{label:"自定义接口", base:"", model:""}
+};
 function renderApiKey(){
   const cloud=MODELS.cloud||{};
+  const base=(cloud.cloud_base_url||"").replace(/\/$/,"");
+  const cur=Object.keys(CLOUD_PRESETS).find(k=>CLOUD_PRESETS[k].base===base&&k!=="custom")||"custom";
+  const opts=Object.entries(CLOUD_PRESETS).map(([k,v])=>`<option value="${k}" ${k===cur?"selected":""}>${v.label}</option>`).join("");
   $("set-apikey").innerHTML=`<div class="cfg-sec"><div class="cfg-title">云端 API 接入</div>
    <div class="cfg-row">
-     <select id="cloudPreset"><option value="deepseek">DeepSeek</option><option value="custom">自定义接口</option></select>
+     <select id="cloudPreset">${opts}</select>
      <input id="cloudModel" placeholder="模型名，如 deepseek-chat" value="${escapeHtml(cloud.cloud_model||"")}">
    </div>
    <div class="cfg-row">
@@ -689,10 +704,10 @@ function renderApiKey(){
    <div class="cfg-row">
      <button class="mbtn pri" id="btnCloudSave">保存</button>
      <button class="mbtn" id="btnCloudTest">测试连接</button>
-     <span class="cfg-hint">Key 只存本机配置文件，不会上传。</span>
+     <span class="cfg-hint">支持任意 OpenAI 兼容接口；Key 只存本机配置文件，不会上传。</span>
    </div></div>`;
   const preset=$("cloudPreset");
-  preset.onchange=()=>{if(preset.value==="deepseek"){$("cloudBase").value="https://api.deepseek.com";$("cloudModel").value="deepseek-chat";}};
+  preset.onchange=()=>{const p=CLOUD_PRESETS[preset.value];$("cloudBase").value=p.base;$("cloudModel").value=p.model;};
   $("btnCloudSave").onclick=saveSource;
   $("btnCloudTest").onclick=async()=>{const j=await apiPost("/api/cloud-test",{});toast(j.ok?("连接成功："+(j.output||"ok")):("连接失败："+(j.error||"")));};
 }
@@ -728,6 +743,7 @@ async function exportProfile(){
   a.href=URL.createObjectURL(blob);
   a.download=`codeforge-profile-${(MODELS.me||"profile")}.json`;
   a.click();URL.revokeObjectURL(a.href);
+  toast(j.warning||"档案包已导出，注意保管，勿外传");
 }
 function importProfile(e){
   const f=e.target.files[0];if(!f)return;

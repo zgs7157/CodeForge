@@ -4,7 +4,7 @@
 
 输入一句需求，它自己走完 **生成代码 → 静态检查 → 写单元测试 → 跑测试 → 按报错自修复 → 打包交付**；切到「电脑 Agent」模式，同一个模型就变成在你注视下动手干活的助手。
 
-[![Release](https://img.shields.io/badge/release-v1.1.0-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.1.1-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-22d3ee)](#系统要求)
 
@@ -25,8 +25,8 @@
 | 四档推理等级 | 极速（1 轮无测试）/ 标准（1 轮带测试）/ 深度（2 候选择优 + 审查）/ 极限（3 候选 + ≥8 用例 + 边界强化） |
 | 电脑 Agent | ReAct 循环，动作：`shell` / `write_file` / `read_file` / `list_dir` / `run_python` / `open_path` / `finish` |
 | 审批闸门 | 每个动作先展示原命令，拒绝 / 允许 / 允许并全部允许；黑名单命令即使全允许也单独确认；「试运行」入口同样过黑名单 + 逐条审批 |
-| 云端 API | 可选切换 OpenAI 兼容接口（DeepSeek 等），不下载本地模型也能用；Key 只存本机配置文件 |
-| 本机账号 | 用户名 + 密码（PBKDF2 加盐哈希）注册登录；界面偏好随账号保存 |
+| 云端 API | 可选切换 OpenAI 兼容接口，内置 DeepSeek、Kimi、智谱 GLM、通义千问、OpenAI、OpenRouter 预设，也可填自定义接口；Key 只存本机配置文件且不回显 |
+| 本机账号 | 用户名 + 密码（PBKDF2 加盐哈希）注册登录；界面偏好随账号保存；账号仅保存偏好，项目存在本机、不按账号隔离 |
 | 档案迁移 | 一键导出档案包（账号凭据 + 推理配置），换机导入即可，不用逐项重配 |
 | 任务管理 | 同一时刻只跑一个任务；可单独取消；连续按两下 ESC 紧急关停所有任务并停引擎；旧任务自动回收 |
 | 习惯记忆 | 模式 / 等级 / 语言 / 全部允许等选择存本地，刷新后保留；「新任务」一键清空当前产物 |

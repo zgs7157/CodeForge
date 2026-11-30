@@ -21,7 +21,7 @@ from tkinter import filedialog, messagebox
 
 APP = "CodeForge"
 TITLE = "CodeForge 铸码工坊"
-VER = "1.1.0"
+VER = "1.1.1"
 DEFAULT_DIR = r"D:\APP\CodeForge"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 PAYLOAD = HERE / "payload.zip"

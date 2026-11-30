@@ -71,6 +71,23 @@ def _dangerous_hit(text: str) -> str | None:
     return None
 
 
+_SCAN_SKIP = {"__pycache__", "node_modules", ".venv", "venv", ".git", "dist", "build"}
+
+
+def _scan_project_sources(pdir: Path) -> str:
+    """递归读取项目内全部源码（.py/.js/.mjs），用于黑名单扫描，覆盖被 import 的 helper。"""
+    chunks = []
+    for ext in ("*.py", "*.js", "*.mjs"):
+        for f in pdir.rglob(ext):
+            if any(part in _SCAN_SKIP for part in f.relative_to(pdir).parts):
+                continue
+            try:
+                chunks.append(f.read_text(encoding="utf-8", errors="ignore"))
+            except Exception:
+                continue
+    return "\n".join(chunks)
+
+
 def _prune_tasks() -> None:
     """回收已结束的旧任务，避免 TASKS 字典和 SSE history 无限增长。"""
     now = time.time()
@@ -79,7 +96,11 @@ def _prune_tasks() -> None:
     for tid in stale:
         TASKS.pop(tid, None)
     if len(TASKS) > 20:
-        for tid in sorted(TASKS, key=lambda x: TASKS[x].get("created", 0))[: len(TASKS) - 20]:
+        # 超出上限时也只回收已结束的，运行中的任务不能被字典摘掉
+        finished = [tid for tid in sorted(TASKS, key=lambda x: TASKS[x].get("created", 0))
+                    if TASKS[tid].get("finished")]
+        overflow = len(TASKS) - 20
+        for tid in finished[:overflow]:
             TASKS.pop(tid, None)
 
 
@@ -237,7 +258,7 @@ def project_list():
                     "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime)),
                     "level": meta.get("level_label", ""),
                     "tests": meta.get("tests", {}),
-                    "zip": (p.with_suffix(".zip").exists()),
+                    "zip": (_zip_for(p).exists()),
                 })
     return items
 
@@ -255,6 +276,11 @@ def _valid_name(name: str) -> bool:
     return bool(name) and "/" not in name and "\\" not in name and ".." not in name and 1 <= len(name) <= 40
 
 
+def _zip_for(pdir: Path) -> Path:
+    """项目目录对应的 ZIP：用目录名拼 .zip，不用 with_suffix（会吃掉名字末尾的点）。"""
+    return pdir.parent / (pdir.name + ".zip")
+
+
 def run_task(task_id, requirement, language, level):
     t = TASKS[task_id]
     q = t["q"]
@@ -268,17 +294,16 @@ def run_task(task_id, requirement, language, level):
 
     hud_start("code", requirement, CODE_TOTAL)
     try:
-        with RUN_LOCK:
-            RUNNING["id"] = task_id
-            if llm.health() is None:
-                q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
-                llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
-            f = Forge(requirement, language=language, level=level, emit=emit)
-            t["forge"] = f
-            result = f.run()
-            t["result"] = result
-            hud_finish("ok", f"铸造完成 · {result.get('elapsed', 0)}s · {result.get('level_label', '')}")
-            q.put({"phase": "result", "status": "ok", "message": "铸造完成", "result": result})
+        RUNNING["id"] = task_id
+        if llm.health() is None:
+            q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
+            llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
+        f = Forge(requirement, language=language, level=level, emit=emit)
+        t["forge"] = f
+        result = f.run()
+        t["result"] = result
+        hud_finish("ok", f"铸造完成 · {result.get('elapsed', 0)}s · {result.get('level_label', '')}")
+        q.put({"phase": "result", "status": "ok", "message": "铸造完成", "result": result})
     except Exception as e:
         tb = traceback.format_exc()
         t["error"] = str(e)
@@ -288,6 +313,7 @@ def run_task(task_id, requirement, language, level):
         RUNNING["id"] = None
         t["finished"] = True
         q.put({"phase": "__end__", "status": "ok", "message": ""})
+        RUN_LOCK.release()
         _prune_tasks()
 
 
@@ -330,18 +356,17 @@ def run_agent(task_id, goal, level, policy):
         return info.get("decision") == "allow"
 
     try:
-        with RUN_LOCK:
-            RUNNING["id"] = task_id
-            if llm.health() is None:
-                q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
-                llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
-            ag = agent_mod.Agent(goal, level=level, emit=emit, approver=approver, policy=policy)
-            AGENTS[task_id] = ag
-            t["agent"] = ag
-            res = ag.run()
-            t["result"] = res
-            hud_finish("ok" if res.get("ok") else "fail", res.get("summary", "")[:110])
-            q.put({"phase": "result", "status": "ok", "message": "Agent 结束", "result": res})
+        RUNNING["id"] = task_id
+        if llm.health() is None:
+            q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
+            llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
+        ag = agent_mod.Agent(goal, level=level, emit=emit, approver=approver, policy=policy)
+        AGENTS[task_id] = ag
+        t["agent"] = ag
+        res = ag.run()
+        t["result"] = res
+        hud_finish("ok" if res.get("ok") else "fail", res.get("summary", "")[:110])
+        q.put({"phase": "result", "status": "ok", "message": "Agent 结束", "result": res})
     except Exception as e:
         tb = traceback.format_exc()
         t["error"] = str(e)
@@ -351,6 +376,7 @@ def run_agent(task_id, goal, level, policy):
         RUNNING["id"] = None
         t["finished"] = True
         q.put({"phase": "__end__", "status": "ok", "message": ""})
+        RUN_LOCK.release()
         _prune_tasks()
 
 
@@ -397,7 +423,9 @@ class Handler(BaseHTTPRequestHandler):
         path, qs = u.path, parse_qs(u.query)
         try:
             if path in ("/", "/index.html"):
-                return self.send_file_bytes((WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+                html = (WEB / "index.html").read_text(encoding="utf-8")
+                html = html.replace("__CF_TOKEN__", AUTH_TOKEN)
+                return self.send_file_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
             if path == "/favicon.ico":
                 fav = WEB / "favicon.ico"
                 if fav.exists():
@@ -411,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_file_bytes(f.read_bytes(), ctype + "; charset=utf-8")
                 return self.send_json({"error": "not found"}, 404)
             if path == "/api/boot":
-                return self.send_json({"token": AUTH_TOKEN, "version": "1.1"})
+                # 令牌不在公开 GET 接口下发；页面加载时已随 index.html 注入
+                return self.send_json({"version": "1.1.1"})
             if path == "/api/tasks":
                 items = [{"id": k, "mode": v.get("mode", "code"),
                           "requirement": v.get("requirement", ""),
@@ -543,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
         pdir = self._project_dir(qs)
         if not pdir:
             return self.send_json({"error": "项目不存在"}, 404)
-        zp = pdir.with_suffix(".zip")
+        zp = _zip_for(pdir)
         if not zp.exists():
             return self.send_json({"error": "还没生成压缩包"}, 404)
         return self.send_file_bytes(zp.read_bytes(), "application/zip", zp.name)
@@ -560,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = (body.get("requirement") or "").strip()
                 if not req:
                     return self.send_json({"error": "需求不能为空"}, 400)
-                if RUN_LOCK.locked():
+                if not RUN_LOCK.acquire(blocking=False):
                     return self.send_json({"error": "已有任务在运行，请等它结束再发起新任务"}, 409)
                 if ENGINE["state"] != "ready":
                     threading.Thread(target=engine_boot, daemon=True).start()
@@ -568,24 +597,32 @@ class Handler(BaseHTTPRequestHandler):
                 TASKS[tid] = {"id": tid, "q": queue.Queue(), "history": [], "finished": False,
                               "canceled": False, "created": time.time(), "forge": None,
                               "result": None, "requirement": req}
-                threading.Thread(target=run_task,
-                                 args=(tid, req, body.get("language") or "auto", body.get("level") or "standard"),
-                                 daemon=True).start()
+                try:
+                    threading.Thread(target=run_task,
+                                     args=(tid, req, body.get("language") or "auto", body.get("level") or "standard"),
+                                     daemon=True).start()
+                except Exception:
+                    RUN_LOCK.release(); TASKS.pop(tid, None)
+                    raise
                 return self.send_json({"id": tid})
             if path == "/api/agent":
                 body = self.read_body()
                 goal = (body.get("goal") or "").strip()
                 if not goal:
                     return self.send_json({"error": "目标不能为空"}, 400)
-                if RUN_LOCK.locked():
+                if not RUN_LOCK.acquire(blocking=False):
                     return self.send_json({"error": "已有任务在运行，请等它结束再发起新任务"}, 409)
                 tid = uuid.uuid4().hex[:10]
                 TASKS[tid] = {"id": tid, "q": queue.Queue(), "history": [], "finished": False,
                               "canceled": False, "created": time.time(), "agent": None,
                               "result": None, "requirement": goal, "mode": "agent"}
-                threading.Thread(target=run_agent,
-                                 args=(tid, goal, body.get("level") or "standard",
-                                       body.get("policy") or "ask"), daemon=True).start()
+                try:
+                    threading.Thread(target=run_agent,
+                                     args=(tid, goal, body.get("level") or "standard",
+                                           body.get("policy") or "ask"), daemon=True).start()
+                except Exception:
+                    RUN_LOCK.release(); TASKS.pop(tid, None)
+                    raise
                 return self.send_json({"id": tid})
             if path == "/api/cancel":
                 body = self.read_body()
@@ -630,9 +667,9 @@ class Handler(BaseHTTPRequestHandler):
                 if target.exists():
                     return self.send_json({"error": "已存在同名项目"}, 400)
                 pdir.rename(target)
-                zp = pdir.with_suffix(".zip")
+                zp = _zip_for(pdir)
                 if zp.exists():
-                    zp.rename(target.with_suffix(".zip"))
+                    zp.rename(_zip_for(target))
                 return self.send_json({"ok": True, "name": new})
             if path == "/api/project/archive":
                 name = (qs.get("project", [""])[0] or "").strip()
@@ -643,10 +680,10 @@ class Handler(BaseHTTPRequestHandler):
                 target = ARCHIVE_DIR / pdir.name
                 if target.exists():
                     shutil.rmtree(target, ignore_errors=True)
-                zp = pdir.with_suffix(".zip")
+                zp = _zip_for(pdir)
                 pdir.rename(target)
                 if zp.exists():
-                    zp.rename(ARCHIVE_DIR / zp.name)
+                    zp.rename(_zip_for(target))
                 return self.send_json({"ok": True})
             if path == "/api/project/unarchive":
                 name = (qs.get("project", [""])[0] or "").strip()
@@ -657,21 +694,25 @@ class Handler(BaseHTTPRequestHandler):
                 if target.exists():
                     return self.send_json({"error": "已有同名项目，无法恢复"}, 409)
                 adir.rename(target)
-                zp = ARCHIVE_DIR / adir.with_suffix(".zip").name
+                zp = _zip_for(adir)
                 if zp.exists():
-                    zp.rename(target.with_suffix(".zip"))
+                    zp.rename(_zip_for(target))
                 return self.send_json({"ok": True, "name": name})
             if path == "/api/project/delete":
+                if not _session_user(self):
+                    return self.send_json({"error": "请先登录后再删除项目"}, 401)
                 name = (qs.get("project", [""])[0] or "").strip()
                 pdir = PROJECTS / name
                 if not _valid_name(name) or not pdir.is_dir():
                     return self.send_json({"error": "项目不存在"}, 404)
                 shutil.rmtree(pdir, ignore_errors=True)
-                zp = pdir.with_suffix(".zip")
+                zp = _zip_for(pdir)
                 if zp.exists():
                     zp.unlink()
                 return self.send_json({"ok": True})
             if path == "/api/projects/clear":
+                if not _session_user(self):
+                    return self.send_json({"error": "请先登录后再清理历史项目"}, 401)
                 count = 0
                 if PROJECTS.exists():
                     for p in list(PROJECTS.iterdir()):
@@ -722,8 +763,11 @@ class Handler(BaseHTTPRequestHandler):
                 name = _session_user(self)
                 if not name:
                     return self.send_json({"error": "请先登录再导出档案"}, 401)
-                bundle = accounts_mod.export_bundle(name, _cloud_config())
-                return self.send_json({"ok": True, "bundle": bundle})
+                # 档案包不带云端 Key：只带 base_url 与模型名，避免一包分享即泄 Key
+                safe_cfg = {k: v for k, v in _cloud_config().items() if k != "cloud_api_key"}
+                bundle = accounts_mod.export_bundle(name, safe_cfg)
+                return self.send_json({"ok": True, "bundle": bundle,
+                                       "warning": "档案包含账号凭据，请勿上传或公开分享"})
             if path == "/api/profile/import":
                 body = self.read_body()
                 bundle = body.get("bundle") if isinstance(body.get("bundle"), dict) else body
@@ -797,11 +841,8 @@ class Handler(BaseHTTPRequestHandler):
                     cmd = ["node", entry]
                 else:
                     return self.send_json({"error": "该文件不支持直接运行"}, 400)
-                # 闸门一：危险命令黑名单扫描（复用 Agent 同一套规则）
-                try:
-                    src = target.read_text(encoding="utf-8", errors="ignore")
-                except Exception:
-                    src = ""
+                # 闸门一：危险命令黑名单扫描（递归覆盖入口与被 import 的 helper）
+                src = _scan_project_sources(pdir)
                 hit = _dangerous_hit(src)
                 if hit:
                     return self.send_json(
