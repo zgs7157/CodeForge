@@ -18,6 +18,8 @@ config.json
 accounts.json
 app/_*.py
 docs/_*.py
+installer/_*.py
+installer/_*.ps1
 
 # 编辑器
 .vscode/
