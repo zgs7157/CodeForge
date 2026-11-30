@@ -431,6 +431,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_download(qs)
             if path == "/api/projects":
                 return self.send_json({"projects": project_list()})
+            if path == "/api/project/files":
+                pdir = self._project_dir(qs)
+                if not pdir:
+                    return self.send_json({"error": "项目不存在"}, 404)
+                exts = {".py", ".js", ".mjs", ".html", ".css", ".json", ".md", ".txt"}
+                files = [p.relative_to(pdir).as_posix() for p in pdir.rglob("*")
+                         if p.is_file() and p.suffix.lower() in exts]
+                return self.send_json({"files": sorted(files)})
             return self.send_json({"error": "unknown"}, 404)
         except BrokenPipeError:
             pass

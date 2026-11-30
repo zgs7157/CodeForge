@@ -19,7 +19,22 @@ header{height:58px;display:flex;align-items:center;gap:14px;padding:0 18px;borde
 .dot.load{background:var(--warn);animation:pulse 1.2s infinite}
 .dot.bad{background:var(--bad)}
 @keyframes pulse{50%{opacity:.3}}
-main{display:grid;grid-template-columns:432px 1fr;height:calc(100% - 58px)}
+main{display:grid;grid-template-columns:232px 432px 1fr;height:calc(100% - 58px)}
+.sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 10px;gap:6px;background:rgba(10,12,17,.55);min-width:0;overflow:hidden}
+.side-new{display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);color:var(--text);font-size:13px;cursor:pointer}
+.side-new:hover{border-color:rgba(124,92,255,.5);background:rgba(124,92,255,.1)}
+.side-sec{font-size:11px;color:var(--dim);padding:12px 8px 4px;letter-spacing:.6px}
+.side-list{overflow:auto;display:flex;flex-direction:column;gap:2px}
+.side-item{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:9px;cursor:pointer;color:var(--muted);font-size:12.5px;overflow:hidden}
+.side-item:hover{background:rgba(255,255,255,.05);color:var(--text)}
+.side-item.on{background:rgba(124,92,255,.16);color:var(--text)}
+.side-item .ico{flex:0 0 auto;opacity:.8}
+.side-item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-user{margin-top:auto;display:flex;align-items:center;gap:9px;padding:9px 8px;border-top:1px solid var(--line)}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:13px;color:#fff;flex:0 0 auto}
+.side-user .uname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.side-gear{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px;padding:4px;border-radius:7px}
+.side-gear:hover{color:var(--text);background:rgba(255,255,255,.06)}
 .left{border-right:1px solid var(--line);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:14px;background:rgba(10,12,17,.5)}
 .right{display:flex;flex-direction:column;min-width:0;overflow:hidden}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
@@ -143,6 +158,16 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
   <button class="btn" id="btnReloadModel">重载模型</button>
 </header>
 <main>
+  <aside class="sidebar">
+    <button class="side-new" id="btnSideNew"><span>✏️</span><span>新工作任务</span></button>
+    <div class="side-sec">项目</div>
+    <div class="side-list" id="sideProjects"></div>
+    <div class="side-user">
+      <div class="avatar" id="sideAvatar">?</div>
+      <span class="uname" id="sideUserName">未登录</span>
+      <button class="side-gear" id="sideSettings" title="设置与账号">⚙</button>
+    </div>
+  </aside>
   <section class="left">
     <div class="card">
       <div class="label">运行模式</div>
@@ -324,7 +349,40 @@ function newTask(){
   if(state.busy){toast("任务进行中，先取消再开新任务");return;}
   state.taskId=null;state.project=null;state.pending=null;
   resetUI();$("req").value="";$("req").focus();
+  renderSidebar();
   toast("已开启新任务");
+}
+async function renderSidebar(){
+  try{
+    const r=await fetch("/api/projects");const j=await r.json();
+    const items=j.projects||[];
+    $("sideProjects").innerHTML=items.length
+      ? items.map(p=>`<div class="side-item ${p.name===state.project?"on":""}" data-name="${escapeHtml(p.name)}"><span class="ico">📁</span><span class="nm">${escapeHtml(p.name)}</span></div>`).join("")
+      : '<div class="empty" style="padding:18px 0">还没有项目</div>';
+    $("sideProjects").querySelectorAll(".side-item").forEach(el=>el.onclick=()=>loadProject(el.dataset.name));
+  }catch(e){}
+  const uname=state.user||"";
+  $("sideUserName").textContent=uname||"未登录";
+  $("sideAvatar").textContent=(uname||"?").slice(0,1).toUpperCase();
+}
+async function loadProject(name){
+  if(state.busy){toast("任务进行中，先取消再切换");return;}
+  state.project=name;state.current=null;state.files={};
+  const r=await apiFetch("/api/project/files?project="+encodeURIComponent(name));
+  const j=await r.json();
+  for(const f of (j.files||[])){
+    try{
+      const fr=await apiFetch("/api/file?project="+encodeURIComponent(name)+"&path="+encodeURIComponent(f));
+      const fj=await fr.json();
+      if(fj.content!==undefined)state.files[f]=fj.content;
+    }catch(e){}
+  }
+  renderFiles();
+  $("deliver").classList.add("on");
+  $("projMeta").textContent=name;
+  $("btnZip").href="/api/download?project="+encodeURIComponent(name);
+  document.querySelector('.tab[data-pane="files"]').click();
+  renderSidebar();
 }
 async function emergencyStop(){
   const j=await apiFetch("/api/emergency-stop",{method:"POST"}).then(r=>r.json()).catch(()=>({}));
@@ -398,6 +456,7 @@ async function decide(d,all){
 function finish(ev){
   state.busy=false;$("btnRun").disabled=false;$("btnRun").textContent=state.mode==="agent"?"交给 Agent":"开始铸造";
   $("btnCancel").style.display="none";$("approval").classList.remove("show");state.pending=null;
+  renderSidebar();
   const res=ev.result||JSON.parse(ev.detail||"{}");
   if(state.agent||state.mode==="agent"){
     if(!res||!res.workdir){addLog("Agent 失败："+(ev.message||""));toast("Agent 执行失败");return;}
@@ -457,6 +516,8 @@ document.querySelectorAll(".mode").forEach(m=>m.onclick=()=>{
 document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));t.classList.add("on");document.querySelectorAll(".pane").forEach(p=>p.classList.remove("on"));$("pane-"+t.dataset.pane).classList.add("on");});
 $("btnRun").onclick=start;
 $("btnNew").onclick=newTask;
+$("btnSideNew").onclick=newTask;
+$("sideSettings").onclick=openModels;
 $("btnCancel").onclick=()=>{if(!state.taskId)return;apiFetch("/api/cancel",{method:"POST",body:JSON.stringify({id:state.taskId})}).then(()=>toast("已请求取消，当前步骤结束后停止"));};
 $("apDeny").onclick=()=>decide("deny",false);
 $("apAllow").onclick=()=>decide("allow",false);
@@ -569,7 +630,7 @@ function bindCfg(){
   };
   if($("btnLogin"))$("btnLogin").onclick=()=>authAccount("login");
   if($("btnRegister"))$("btnRegister").onclick=()=>authAccount("register");
-  if($("btnLogout"))$("btnLogout").onclick=async()=>{await apiPost("/api/account/logout",{});saveSession(null,null);MODELS.me=null;renderCfg();toast("已退出");};
+  if($("btnLogout"))$("btnLogout").onclick=async()=>{await apiPost("/api/account/logout",{});saveSession(null,null);MODELS.me=null;renderCfg();renderSidebar();toast("已退出");};
   if($("btnExport"))$("btnExport").onclick=exportProfile;
   if($("btnImport"))$("btnImport").onclick=()=>$("importFile").click();
   if($("importFile"))$("importFile").onchange=importProfile;
@@ -579,7 +640,7 @@ async function authAccount(kind){
   if(!name||!pass){toast("填用户名和密码");return;}
   const j=await apiPost(kind==="login"?"/api/account/login":"/api/account/register",{name,password:pass});
   if(j.error){toast(j.error);return;}
-  saveSession(j.session,j.name);MODELS.me=j.name;renderCfg();toast("已"+(kind==="login"?"登录":"注册")+"："+j.name);
+  saveSession(j.session,j.name);MODELS.me=j.name;renderCfg();renderSidebar();toast("已"+(kind==="login"?"登录":"注册")+"："+j.name);
 }
 async function exportProfile(){
   const j=await apiPost("/api/profile/export",{});
@@ -645,7 +706,7 @@ async function switchModel(id){
   $("mFoot").innerHTML='<span style="color:#c4b5fd">已开始，下载/重启期间主界面会短暂不可用…</span>';
   setTimeout(()=>refreshModels(true),1500);
 }
-renderStages();poll();
+renderStages();poll();renderSidebar();
 if(PREFS.language)$("lang").value=PREFS.language;
 if(PREFS.allowAll)$("allowAll").checked=true;
 if(PREFS.level){const _el=document.querySelector('.lv[data-level="'+PREFS.level+'"]');if(_el)_el.click();}
