@@ -6,6 +6,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -29,6 +30,7 @@ from forge import Forge, LEVELS, LANGS
 ROOT = Path(__file__).resolve().parent.parent
 WEB = Path(__file__).resolve().parent / "web"
 PROJECTS = ROOT / "projects"
+ARCHIVE_DIR = PROJECTS / "_archive"
 HTTP_PORT = int(os.environ.get("CODEFORGE_WEB_PORT", "8765"))
 
 TASKS: dict[str, dict] = {}
@@ -87,6 +89,14 @@ CLOUD_KEYS = ("engine_mode", "cloud_api_key", "cloud_base_url", "cloud_model")
 def _cloud_config() -> dict:
     cfg = llm.read_config()
     return {k: cfg.get(k, "") for k in CLOUD_KEYS}
+
+
+def _public_cloud() -> dict:
+    """返回给前端的云端配置：已存 Key 不回显。"""
+    cfg = _cloud_config()
+    if cfg.get("cloud_api_key"):
+        cfg["cloud_api_key"] = "***"
+    return cfg
 
 
 def _update_cloud_config(body: dict) -> dict:
@@ -214,7 +224,7 @@ def project_list():
     items = []
     if PROJECTS.exists():
         for p in sorted(PROJECTS.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-            if p.is_dir():
+            if p.is_dir() and p.name != "_archive":
                 meta = {}
                 mf = p / "codeforge.json"
                 if mf.exists():
@@ -230,6 +240,19 @@ def project_list():
                     "zip": (p.with_suffix(".zip").exists()),
                 })
     return items
+
+
+def archive_list():
+    items = []
+    if ARCHIVE_DIR.exists():
+        for p in sorted(ARCHIVE_DIR.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+            if p.is_dir():
+                items.append({"name": p.name, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime))})
+    return items
+
+
+def _valid_name(name: str) -> bool:
+    return bool(name) and "/" not in name and "\\" not in name and ".." not in name and 1 <= len(name) <= 40
 
 
 def run_task(task_id, requirement, language, level):
@@ -404,7 +427,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": str(e)}, 500)
                 data["switch"] = SWITCH
                 data["engine"] = ENGINE
-                data["cloud"] = _cloud_config()
+                data["cloud"] = _public_cloud()
                 data["accounts"] = accounts_mod.list_names()
                 data["me"] = _session_user(self)
                 return self.send_json(data)
@@ -431,6 +454,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_download(qs)
             if path == "/api/projects":
                 return self.send_json({"projects": project_list()})
+            if path == "/api/archive":
+                return self.send_json({"archive": archive_list()})
             if path == "/api/project/files":
                 pdir = self._project_dir(qs)
                 if not pdir:
@@ -592,6 +617,70 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 ENGINE.update({"state": "idle", "message": "已紧急关停", "model": ""})
                 return self.send_json({"ok": True, "stopped": stopped})
+            if path == "/api/project/rename":
+                body = self.read_body()
+                old = (qs.get("project", [""])[0] or "").strip()
+                new = (body.get("name") or "").strip()
+                pdir = PROJECTS / old
+                if not _valid_name(old) or not pdir.is_dir():
+                    return self.send_json({"error": "项目不存在"}, 404)
+                if not _valid_name(new):
+                    return self.send_json({"error": "名称不合法：不能含 /、\\、..，1–40 位"}, 400)
+                target = PROJECTS / new
+                if target.exists():
+                    return self.send_json({"error": "已存在同名项目"}, 400)
+                pdir.rename(target)
+                zp = pdir.with_suffix(".zip")
+                if zp.exists():
+                    zp.rename(target.with_suffix(".zip"))
+                return self.send_json({"ok": True, "name": new})
+            if path == "/api/project/archive":
+                name = (qs.get("project", [""])[0] or "").strip()
+                pdir = PROJECTS / name
+                if not _valid_name(name) or not pdir.is_dir():
+                    return self.send_json({"error": "项目不存在"}, 404)
+                ARCHIVE_DIR.mkdir(exist_ok=True)
+                target = ARCHIVE_DIR / pdir.name
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                zp = pdir.with_suffix(".zip")
+                pdir.rename(target)
+                if zp.exists():
+                    zp.rename(ARCHIVE_DIR / zp.name)
+                return self.send_json({"ok": True})
+            if path == "/api/project/unarchive":
+                name = (qs.get("project", [""])[0] or "").strip()
+                adir = ARCHIVE_DIR / name
+                if not _valid_name(name) or not adir.is_dir():
+                    return self.send_json({"error": "归档项目不存在"}, 404)
+                target = PROJECTS / name
+                if target.exists():
+                    return self.send_json({"error": "已有同名项目，无法恢复"}, 409)
+                adir.rename(target)
+                zp = ARCHIVE_DIR / adir.with_suffix(".zip").name
+                if zp.exists():
+                    zp.rename(target.with_suffix(".zip"))
+                return self.send_json({"ok": True, "name": name})
+            if path == "/api/project/delete":
+                name = (qs.get("project", [""])[0] or "").strip()
+                pdir = PROJECTS / name
+                if not _valid_name(name) or not pdir.is_dir():
+                    return self.send_json({"error": "项目不存在"}, 404)
+                shutil.rmtree(pdir, ignore_errors=True)
+                zp = pdir.with_suffix(".zip")
+                if zp.exists():
+                    zp.unlink()
+                return self.send_json({"ok": True})
+            if path == "/api/projects/clear":
+                count = 0
+                if PROJECTS.exists():
+                    for p in list(PROJECTS.iterdir()):
+                        if p.is_dir() and p.name != "_archive":
+                            shutil.rmtree(p, ignore_errors=True)
+                            count += 1
+                    for z in list(PROJECTS.glob("*.zip")):
+                        z.unlink()
+                return self.send_json({"ok": True, "deleted": count})
             if path == "/api/account/register":
                 body = self.read_body()
                 try:
@@ -621,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if path == "/api/cloud-config":
                 cfg = _update_cloud_config(self.read_body())
-                return self.send_json({"ok": True, "cloud": cfg})
+                return self.send_json({"ok": True, "cloud": _public_cloud()})
             if path == "/api/cloud-test":
                 try:
                     out = llm.SERVER.chat([{"role": "user", "content": "回复一个字：好"}],

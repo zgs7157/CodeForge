@@ -29,7 +29,22 @@ main{display:grid;grid-template-columns:232px 432px 1fr;height:calc(100% - 58px)
 .side-item:hover{background:rgba(255,255,255,.05);color:var(--text)}
 .side-item.on{background:rgba(124,92,255,.16);color:var(--text)}
 .side-item .ico{flex:0 0 auto;opacity:.8}
-.side-item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-item .acts{display:none;gap:2px;flex:0 0 auto}
+.side-item:hover .acts{display:flex}
+.side-item .acts button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;padding:2px 4px;border-radius:5px}
+.side-item .acts button:hover{color:var(--text);background:rgba(255,255,255,.08)}
+.side-arch{margin-top:8px}
+.side-clear{margin-top:8px;width:100%;padding:8px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);border-radius:9px;font-size:12px;cursor:pointer}
+.side-clear:hover{color:var(--bad);border-color:rgba(248,93,93,.4)}
+.set-layout{display:grid;grid-template-columns:150px 1fr;gap:0;min-height:320px}
+.set-nav{border-right:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:2px}
+.set-nav button{border:0;background:transparent;color:var(--muted);text-align:left;padding:9px 11px;border-radius:9px;font-size:13px;cursor:pointer}
+.set-nav button.on{background:rgba(124,92,255,.16);color:var(--text)}
+.set-nav button:hover{color:var(--text);background:rgba(255,255,255,.04)}
+.set-content{padding:6px 14px;overflow:auto;min-width:0}
+.set-pane{display:none}
+.set-pane.on{display:block}
 .side-user{margin-top:auto;display:flex;align-items:center;gap:9px;padding:9px 8px;border-top:1px solid var(--line)}
 .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:13px;color:#fff;flex:0 0 auto}
 .side-user .uname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -162,6 +177,9 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
     <button class="side-new" id="btnSideNew"><span>✏️</span><span>新工作任务</span></button>
     <div class="side-sec">项目</div>
     <div class="side-list" id="sideProjects"></div>
+    <div class="side-sec side-arch">归档</div>
+    <div class="side-list" id="sideArchive"></div>
+    <button class="side-clear" id="btnClearProjects">清理历史项目</button>
     <div class="side-user">
       <div class="avatar" id="sideAvatar">?</div>
       <span class="uname" id="sideUserName">未登录</span>
@@ -256,12 +274,26 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
 <div class="modal" id="modelModal">
   <div class="mbox">
     <div class="mhead">
-      <b>模型库</b><span class="hw" id="hwText">正在探测硬件…</span>
+      <b>设置</b><span class="hw" id="hwText">正在探测硬件…</span>
       <span class="mx" id="mClose">✕</span>
     </div>
     <div class="mbody" id="mBody">
-      <div id="cfgPanel"></div>
-      <div id="modelList"></div>
+      <div class="set-layout">
+        <nav class="set-nav" id="setNav">
+          <button data-tab="account" class="on">账号与档案</button>
+          <button data-tab="source">推理来源</button>
+          <button data-tab="apikey">API Key</button>
+          <button data-tab="general">通用</button>
+          <button data-tab="local">本地模型</button>
+        </nav>
+        <div class="set-content">
+          <div class="set-pane on" id="set-account"></div>
+          <div class="set-pane" id="set-source"></div>
+          <div class="set-pane" id="set-apikey"></div>
+          <div class="set-pane" id="set-general"></div>
+          <div class="set-pane" id="set-local"></div>
+        </div>
+      </div>
     </div>
     <div class="mfoot" id="mFoot">按显存挑能全量塞下的最强模型；显存不够会标注「部分卸载」，速度掉一半以上</div>
   </div>
@@ -354,16 +386,50 @@ function newTask(){
 }
 async function renderSidebar(){
   try{
-    const r=await fetch("/api/projects");const j=await r.json();
-    const items=j.projects||[];
-    $("sideProjects").innerHTML=items.length
-      ? items.map(p=>`<div class="side-item ${p.name===state.project?"on":""}" data-name="${escapeHtml(p.name)}"><span class="ico">📁</span><span class="nm">${escapeHtml(p.name)}</span></div>`).join("")
-      : '<div class="empty" style="padding:18px 0">还没有项目</div>';
-    $("sideProjects").querySelectorAll(".side-item").forEach(el=>el.onclick=()=>loadProject(el.dataset.name));
+    const [pj,ar]=await Promise.all([fetch("/api/projects").then(r=>r.json()),fetch("/api/archive").then(r=>r.json())]);
+    const items=pj.projects||[];
+    $("sideProjects").innerHTML=items.length?items.map(p=>sideItem(p.name,false)).join(""):'<div class="empty" style="padding:18px 0">还没有项目</div>';
+    const arch=ar.archive||[];
+    $("sideArchive").innerHTML=arch.length?arch.map(p=>sideItem(p.name,true)).join(""):'<div class="empty" style="padding:12px 0">暂无归档</div>';
+    bindSideItems();
   }catch(e){}
   const uname=state.user||"";
   $("sideUserName").textContent=uname||"未登录";
   $("sideAvatar").textContent=(uname||"?").slice(0,1).toUpperCase();
+}
+function sideItem(name,archived){
+  const act=archived
+    ?`<button data-act="unarchive" title="恢复">📤</button><button data-act="del" title="删除">🗑</button>`
+    :`<button data-act="rename" title="改名">✏️</button><button data-act="archive" title="归档">📥</button><button data-act="del" title="删除">🗑</button>`;
+  return `<div class="side-item ${name===state.project?"on":""}" data-name="${escapeHtml(name)}"><span class="ico">${archived?"🗄":"📁"}</span><span class="nm">${escapeHtml(name)}</span><span class="acts">${act}</span></div>`;
+}
+function bindSideItems(){
+  document.querySelectorAll("#sideProjects .side-item, #sideArchive .side-item").forEach(el=>{
+    const name=el.dataset.name, archived=el.closest("#sideArchive")!==null;
+    el.onclick=e=>{
+      const btn=e.target.closest("button");
+      if(btn){e.stopPropagation();projectOp(btn.dataset.act,name);return;}
+      if(!archived)loadProject(name);
+    };
+  });
+}
+async function projectOp(op,name){
+  if(op==="del"&&!confirm(`删除项目「${name}」？文件和 ZIP 都会删掉，不可恢复。`))return;
+  if(op==="archive"&&!confirm(`归档项目「${name}」？归档后不在主列表显示。`))return;
+  let ep,body={};
+  if(op==="rename"){
+    const nn=prompt("新项目名称：",name);
+    if(!nn||!nn.trim())return;
+    ep="/api/project/rename?project="+encodeURIComponent(name);body={name:nn.trim()};
+  }else{
+    ep={archive:"/api/project/archive",unarchive:"/api/project/unarchive",delete:"/api/project/delete"}[op]+"?project="+encodeURIComponent(name);
+  }
+  const j=await apiPost(ep,body);
+  if(j.error){toast(j.error);return;}
+  if((op==="delete"||op==="archive")&&state.project===name)state.project=null;
+  if(op==="rename"&&state.project===name)state.project=j.name||name;
+  renderSidebar();
+  toast({delete:"已删除",archive:"已归档",unarchive:"已恢复",rename:"已改名"}[op]);
 }
 async function loadProject(name){
   if(state.busy){toast("任务进行中，先取消再切换");return;}
@@ -518,6 +584,18 @@ $("btnRun").onclick=start;
 $("btnNew").onclick=newTask;
 $("btnSideNew").onclick=newTask;
 $("sideSettings").onclick=openModels;
+$("btnClearProjects").onclick=async()=>{
+  if(!confirm("清理所有未归档的历史项目？归档保留，此操作不可恢复。"))return;
+  const j=await apiPost("/api/projects/clear",{});
+  if(j.error){toast(j.error);return;}
+  state.project=null;resetUI();renderSidebar();toast(`已清理 ${j.deleted||0} 个项目`);
+};
+document.querySelectorAll("#setNav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#setNav button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");
+  document.querySelectorAll(".set-pane").forEach(p=>p.classList.remove("on"));
+  $("set-"+b.dataset.tab).classList.add("on");
+});
 $("btnCancel").onclick=()=>{if(!state.taskId)return;apiFetch("/api/cancel",{method:"POST",body:JSON.stringify({id:state.taskId})}).then(()=>toast("已请求取消，当前步骤结束后停止"));};
 $("apDeny").onclick=()=>decide("deny",false);
 $("apAllow").onclick=()=>decide("allow",false);
@@ -533,9 +611,9 @@ setInterval(poll,2500);setInterval(()=>{if(state.t0&&state.busy){$("elapsed").te
 let MODELS=null, modelTimer=null;
 async function openModels(){
   $("modelModal").classList.add("on");
-  $("modelList").innerHTML='<div class="empty">正在探测显卡与内存…</div>';
+  $("set-local").innerHTML='<div class="empty">正在探测显卡与内存…</div>';
   await refreshModels();
-  renderCfg();
+  renderSettings();
   clearInterval(modelTimer);
   modelTimer=setInterval(async()=>{
     if(!$("modelModal").classList.contains("on")){clearInterval(modelTimer);return;}
@@ -545,7 +623,7 @@ async function openModels(){
 async function refreshModels(silent){
   try{
     const r=await fetch("/api/models");MODELS=await r.json();
-    if(MODELS.error){$("modelList").innerHTML=`<div class="empty">探测失败：${escapeHtml(MODELS.error)}</div>`;return;}
+    if(MODELS.error){$("set-local").innerHTML=`<div class="empty">探测失败：${escapeHtml(MODELS.error)}</div>`;return;}
     renderModels();
   }catch(e){ if(!silent)$("mBody").innerHTML='<div class="empty">无法连接服务</div>'; }
 }
@@ -573,74 +651,74 @@ function accountLoggedIn(name){
     <input type="file" id="importFile" accept="application/json,.json" style="display:none">
   </div>`;
 }
-function renderCfg(){
-  const cloud=MODELS.cloud||{};
-  const me=MODELS.me||state.user||null;
-  const mode=cloud.engine_mode==="cloud"?"cloud":"local";
-  $("#cfgPanel").innerHTML=`
-   <div class="cfg-sec">
-     <div class="cfg-title">推理来源</div>
-     <div class="cfg-row">
-       <label><input type="radio" name="engineMode" value="local" ${mode==="local"?"checked":""}> 本地模型（GGUF，跑在本机）</label>
-       <label><input type="radio" name="engineMode" value="cloud" ${mode==="cloud"?"checked":""}> 云端 API（OpenAI 兼容，如 DeepSeek）</label>
-     </div>
-     <div class="cloud-fields ${mode==="cloud"?"on":""}" id="cloudFields">
-       <div class="cfg-row">
-         <select id="cloudPreset">
-           <option value="deepseek">DeepSeek</option>
-           <option value="custom">自定义接口</option>
-         </select>
-         <input id="cloudModel" placeholder="模型名，如 deepseek-chat" value="${escapeHtml(cloud.cloud_model||"")}">
-       </div>
-       <div class="cfg-row">
-         <input id="cloudKey" type="password" placeholder="API Key（留空保留已存 Key）">
-         <input id="cloudBase" placeholder="https://api.deepseek.com" value="${escapeHtml(cloud.cloud_base_url||"")}">
-       </div>
-       <div class="cfg-row">
-         <button class="mbtn pri" id="btnCloudSave">保存配置</button>
-         <button class="mbtn" id="btnCloudTest">测试连接</button>
-         <span class="cfg-hint">Key 只存在本机配置文件，不会上传。</span>
-       </div>
-     </div>
-   </div>
-   <div class="cfg-sec">
-     <div class="cfg-title">本机账号与档案迁移</div>
-     ${me?accountLoggedIn(me):accountLoginHtml()}
-   </div>`;
-  bindCfg();
+function renderSettings(){
+  renderAccount();renderSource();renderApiKey();renderGeneral();
 }
-function bindCfg(){
-  document.querySelectorAll('input[name="engineMode"]').forEach(r=>r.onchange=()=>{
-    $("cloudFields").classList.toggle("on", r.value==="cloud");
-  });
-  const preset=$("cloudPreset");
-  if(preset)preset.onchange=()=>{
-    if(preset.value==="deepseek"){$("cloudBase").value="https://api.deepseek.com";$("cloudModel").value="deepseek-chat";}
-  };
-  $("btnCloudSave").onclick=async()=>{
-    const mode=document.querySelector('input[name="engineMode"]:checked').value;
-    const body={engine_mode:mode,cloud_api_key:$("cloudKey").value.trim(),cloud_base_url:$("cloudBase").value.trim(),cloud_model:$("cloudModel").value.trim()};
-    const j=await apiPost("/api/cloud-config",body);
-    if(j.error){toast(j.error);return;}
-    MODELS.cloud=j.cloud;toast("推理来源已保存");refreshModels(true);
-  };
-  $("btnCloudTest").onclick=async()=>{
-    const j=await apiPost("/api/cloud-test",{});
-    toast(j.ok?("连接成功："+(j.output||"ok")):("连接失败："+(j.error||"")));
-  };
+function renderAccount(){
+  const me=MODELS.me||state.user||null;
+  $("set-account").innerHTML=me?accountLoggedIn(me):accountLoginHtml();
   if($("btnLogin"))$("btnLogin").onclick=()=>authAccount("login");
   if($("btnRegister"))$("btnRegister").onclick=()=>authAccount("register");
-  if($("btnLogout"))$("btnLogout").onclick=async()=>{await apiPost("/api/account/logout",{});saveSession(null,null);MODELS.me=null;renderCfg();renderSidebar();toast("已退出");};
+  if($("btnLogout"))$("btnLogout").onclick=async()=>{await apiPost("/api/account/logout",{});saveSession(null,null);MODELS.me=null;renderSettings();renderSidebar();toast("已退出");};
   if($("btnExport"))$("btnExport").onclick=exportProfile;
   if($("btnImport"))$("btnImport").onclick=()=>$("importFile").click();
   if($("importFile"))$("importFile").onchange=importProfile;
+}
+function renderSource(){
+  const cloud=MODELS.cloud||{};
+  const mode=cloud.engine_mode==="cloud"?"cloud":"local";
+  $("set-source").innerHTML=`<div class="cfg-sec"><div class="cfg-title">推理来源</div>
+   <div class="cfg-row">
+     <label><input type="radio" name="engineMode" value="local" ${mode==="local"?"checked":""}> 本地模型（GGUF，跑在本机显卡）</label>
+     <label><input type="radio" name="engineMode" value="cloud" ${mode==="cloud"?"checked":""}> 云端 API（OpenAI 兼容，如 DeepSeek）</label>
+   </div>
+   <div class="cfg-hint">切到云端后，在「API Key」页填接口信息；本地模型在「本地模型」页管理。</div></div>`;
+  document.querySelectorAll('input[name="engineMode"]').forEach(r=>r.onchange=saveSource);
+}
+function renderApiKey(){
+  const cloud=MODELS.cloud||{};
+  $("set-apikey").innerHTML=`<div class="cfg-sec"><div class="cfg-title">云端 API 接入</div>
+   <div class="cfg-row">
+     <select id="cloudPreset"><option value="deepseek">DeepSeek</option><option value="custom">自定义接口</option></select>
+     <input id="cloudModel" placeholder="模型名，如 deepseek-chat" value="${escapeHtml(cloud.cloud_model||"")}">
+   </div>
+   <div class="cfg-row">
+     <input id="cloudKey" type="password" placeholder="API Key（留空保留已存 Key）">
+     <input id="cloudBase" placeholder="https://api.deepseek.com" value="${escapeHtml(cloud.cloud_base_url||"")}">
+   </div>
+   <div class="cfg-row">
+     <button class="mbtn pri" id="btnCloudSave">保存</button>
+     <button class="mbtn" id="btnCloudTest">测试连接</button>
+     <span class="cfg-hint">Key 只存本机配置文件，不会上传。</span>
+   </div></div>`;
+  const preset=$("cloudPreset");
+  preset.onchange=()=>{if(preset.value==="deepseek"){$("cloudBase").value="https://api.deepseek.com";$("cloudModel").value="deepseek-chat";}};
+  $("btnCloudSave").onclick=saveSource;
+  $("btnCloudTest").onclick=async()=>{const j=await apiPost("/api/cloud-test",{});toast(j.ok?("连接成功："+(j.output||"ok")):("连接失败："+(j.error||"")));};
+}
+async function saveSource(){
+  const mode=document.querySelector('input[name="engineMode"]:checked')?.value||"local";
+  const body={engine_mode:mode,
+    cloud_api_key:($("cloudKey")?$("cloudKey").value.trim():""),
+    cloud_base_url:($("cloudBase")?$("cloudBase").value.trim():""),
+    cloud_model:($("cloudModel")?$("cloudModel").value.trim():"")};
+  const j=await apiPost("/api/cloud-config",body);
+  if(j.error){toast(j.error);return;}
+  MODELS.cloud=j.cloud;toast("推理来源已保存");refreshModels(true);
+}
+function renderGeneral(){
+  const p=loadPrefs();
+  $("set-general").innerHTML=`<div class="cfg-sec"><div class="cfg-title">界面偏好</div>
+   <div class="cfg-row"><span class="cfg-hint">当前：${p.mode==="agent"?"电脑 Agent":"代码工坊"} · ${p.level||"standard"} · 语言 ${p.language||"auto"}</span></div>
+   <div class="cfg-row"><button class="mbtn" id="btnResetPrefs">清除本地偏好记忆</button></div></div>`;
+  $("btnResetPrefs").onclick=()=>{localStorage.removeItem(PREF_KEY);toast("偏好已清除，刷新后生效");};
 }
 async function authAccount(kind){
   const name=$("accName").value.trim(),pass=$("accPass").value;
   if(!name||!pass){toast("填用户名和密码");return;}
   const j=await apiPost(kind==="login"?"/api/account/login":"/api/account/register",{name,password:pass});
   if(j.error){toast(j.error);return;}
-  saveSession(j.session,j.name);MODELS.me=j.name;renderCfg();renderSidebar();toast("已"+(kind==="login"?"登录":"注册")+"："+j.name);
+  saveSession(j.session,j.name);MODELS.me=j.name;renderSettings();renderSidebar();toast("已"+(kind==="login"?"登录":"注册")+"："+j.name);
 }
 async function exportProfile(){
   const j=await apiPost("/api/profile/export",{});
@@ -659,7 +737,7 @@ function importProfile(e){
       const bundle=JSON.parse(reader.result);
       const j=await apiPost("/api/profile/import",{bundle});
       if(j.error){toast(j.error);return;}
-      saveSession(j.session,j.name);MODELS.me=j.name;await refreshModels();renderCfg();toast("已导入档案："+j.name);
+      saveSession(j.session,j.name);MODELS.me=j.name;await refreshModels();renderSettings();toast("已导入档案："+j.name);
     }catch(err){toast("档案包解析失败");}
   };
   reader.readAsText(f);
@@ -686,7 +764,7 @@ function renderModels(){
       <button class="mbtn ${m.current?'':'pri'}" ${dis} onclick="switchModel('${m.id}')">${label}</button>
     </div>`;
   }).join("");
-  $("modelList").innerHTML=rows;
+  $("set-local").innerHTML=rows;
   const sw=MODELS.switch||{};
   if(sw.phase&&sw.phase!=="idle"&&sw.phase!=="done"){
     const pct=Math.round(sw.pct||0);

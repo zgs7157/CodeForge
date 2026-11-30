@@ -21,7 +21,7 @@ from tkinter import filedialog, messagebox
 
 APP = "CodeForge"
 TITLE = "CodeForge 铸码工坊"
-VER = "1.0.0"
+VER = "1.1.0"
 DEFAULT_DIR = r"D:\APP\CodeForge"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 PAYLOAD = HERE / "payload.zip"
@@ -328,7 +328,7 @@ class Setup(tk.Tk):
                  font=("Microsoft YaHei UI", 8)).pack(side="left")
 
         self._title("安装 CodeForge 铸码工坊",
-                    "完全本地运行的 AI 代码工坊 + 电脑 Agent，不需要任何 API Key")
+                    "本地 AI 代码工坊 + 电脑 Agent；默认跑本机模型，也可在设置里接云端 API")
         hw = self.hw
         info = f"检测到：{hw['gpu'] or '无独显'} · 显存 {hw['vram_mb']} MB · 内存 {hw['ram_gb']} GB"
         tk.Label(self._frame, text=info, bg=BG, fg=ACC, font=("Microsoft YaHei UI", 9)).pack(

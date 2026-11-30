@@ -4,7 +4,7 @@
 
 输入一句需求，它自己走完 **生成代码 → 静态检查 → 写单元测试 → 跑测试 → 按报错自修复 → 打包交付**；切到「电脑 Agent」模式，同一个模型就变成在你注视下动手干活的助手。
 
-[![Release](https://img.shields.io/badge/release-v1.0.0-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.1.0-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-22d3ee)](#系统要求)
 
@@ -30,6 +30,8 @@
 | 档案迁移 | 一键导出档案包（账号凭据 + 推理配置），换机导入即可，不用逐项重配 |
 | 任务管理 | 同一时刻只跑一个任务；可单独取消；连续按两下 ESC 紧急关停所有任务并停引擎；旧任务自动回收 |
 | 习惯记忆 | 模式 / 等级 / 语言 / 全部允许等选择存本地，刷新后保留；「新任务」一键清空当前产物 |
+| 项目管理 | 侧边栏列出全部项目，支持自定义改名、归档 / 恢复、删除、一键清理未归档历史项目；归档单独分区，清理不动归档 |
+| 设置面板 | 左右分栏：账号与档案 / 推理来源 / API Key / 通用 / 本地模型；云端 Key 独立一页，已存 Key 不在界面回显 |
 | 本地令牌 | 写接口必须带本机访问令牌，其他本机进程不能直接调接口 |
 | 悬浮窗 | 置顶小卡片实时显示目标、当前动作、第 N/M 步、进度条、已用时；双击开主界面 |
 | 模型库 | 探测显存 / 内存 / 磁盘，7 个候选打分排序，一键从 ModelScope 下载并热切换、校验加载成功 |
