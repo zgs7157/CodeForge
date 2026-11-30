@@ -14,6 +14,8 @@ __pycache__/
 
 # 本地配置与调试脚本
 config.json
+.auth_token
+accounts.json
 app/_*.py
 docs/_*.py
 

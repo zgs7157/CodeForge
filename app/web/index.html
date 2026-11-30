@@ -120,6 +120,13 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
 .mbtn:disabled{opacity:.5;cursor:default}
 .mbtn.pri{background:linear-gradient(135deg,#7c5cff,#5b8cff);border:0;color:#fff}
 .mfoot{padding:10px 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);display:flex;gap:10px;align-items:center}
+.cfg-sec{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px;background:#151a25}
+.cfg-title{font-size:13px;font-weight:600;margin-bottom:9px}
+.cfg-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:7px 0}
+.cfg-row input,.cfg-row select{background:#0d1119;border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px 10px;font-size:12.5px}
+.cloud-fields{margin-top:8px;display:none;flex-direction:column;gap:8px}
+.cloud-fields.on{display:flex}
+.cfg-hint{font-size:11px;color:var(--muted)}
 ::-webkit-scrollbar{width:9px;height:9px}
 ::-webkit-scrollbar-thumb{background:#252a38;border-radius:8px}
 </style>
@@ -130,6 +137,7 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
   <div class="spacer"></div>
   <div class="pill"><div class="dot" id="dot"></div><span id="engineText">连接中…</span></div>
   <div class="pill" id="gpuPill" style="display:none"><span id="gpuText"></span></div>
+  <button class="btn" id="btnNew">新任务</button>
   <button class="btn" id="btnHud">悬浮窗</button>
   <button class="btn" id="btnModels">模型库</button>
   <button class="btn" id="btnReloadModel">重载模型</button>
@@ -179,6 +187,7 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
       <div class="lvdesc" id="lvdesc">生成 + 自动写测试 + 最多 2 轮自修复</div>
     </div>
     <button class="go" id="btnRun">开始铸造</button>
+    <button class="btn" id="btnCancel" style="display:none">取消任务</button>
     <div class="hintline" id="footHint">生成物会落在 <b>projects/</b>：自动落盘 → 写单元测试 → 跑测试 → 按错误自修复 → 打包 zip。</div>
   </section>
   <section class="right">
@@ -225,7 +234,10 @@ pre.term{background:#0b0e15;border:1px solid var(--line);border-radius:12px;padd
       <b>模型库</b><span class="hw" id="hwText">正在探测硬件…</span>
       <span class="mx" id="mClose">✕</span>
     </div>
-    <div class="mbody" id="mBody"></div>
+    <div class="mbody" id="mBody">
+      <div id="cfgPanel"></div>
+      <div id="modelList"></div>
+    </div>
     <div class="mfoot" id="mFoot">按显存挑能全量塞下的最强模型；显存不够会标注「部分卸载」，速度掉一半以上</div>
   </div>
 </div>
@@ -235,7 +247,22 @@ const STAGES_CODE=[["plan","需求解析"],["generate","生成代码"],["project
 const STAGES_AGENT=[["plan","接管电脑"],["generate","思考决策"],["action","执行动作"],["done","收尾"]];
 let STAGES=STAGES_CODE;
 const $=id=>document.getElementById(id);
-let state={taskId:null,files:{},current:null,busy:false,project:null,entry:"main.py",logo:false,mode:"code",agent:false,pending:null};
+let state={taskId:null,files:{},current:null,busy:false,project:null,entry:"main.py",logo:false,mode:"code",agent:false,pending:null,user:null};
+let TOKEN="";
+let SESSION=localStorage.getItem("cf-session")||"";
+async function apiFetch(url,opts={}){
+  opts.headers=Object.assign({"Content-Type":"application/json"},opts.headers||{});
+  if(TOKEN)opts.headers["X-CodeForge-Token"]=TOKEN;
+  if(SESSION)opts.headers["X-CodeForge-Session"]=SESSION;
+  return fetch(url,opts);
+}
+function saveSession(tok,name){SESSION=tok||"";if(SESSION)localStorage.setItem("cf-session",SESSION);else localStorage.removeItem("cf-session");state.user=name||null;}
+(async()=>{try{const r=await fetch("/api/boot");const j=await r.json();TOKEN=j.token||"";}catch(e){}})();
+(async()=>{try{const r=await apiFetch("/api/account/me");const j=await r.json();if(j.name){state.user=j.name;}}catch(e){}})();
+const PREF_KEY="cf-prefs";
+function loadPrefs(){try{return JSON.parse(localStorage.getItem(PREF_KEY)||"{}");}catch(e){return {};}}
+function savePrefs(){const lvl=document.querySelector(".lv.on");const p={mode:state.mode,level:lvl?lvl.dataset.level:"standard",language:$("lang").value,allowAll:$("allowAll").checked};try{localStorage.setItem(PREF_KEY,JSON.stringify(p));}catch(e){}if(SESSION){apiPost("/api/account/prefs",{prefs:p}).catch(()=>{});}}
+const PREFS=loadPrefs();
 const LEVEL_INFO={fast:["极速","单次生成 + 语法自检"],standard:["标准","生成 + 自动写测试 + 最多 3 轮自修复"],deep:["深度","2 候选择优 + 4 轮修复 + 代码审查"],ultra:["极限","3 候选 + 6 轮修复 + 审查 + 边界强化"]};
 const AGENT_LEVEL_INFO={fast:["极速","最多 4 步，适合一两个动作的小事"],standard:["标准","最多 6 步，常规任务"],deep:["深度","最多 9 步，多文件多命令"],ultra:["极限","最多 12 步，长链路任务"]};
 function refreshLvDesc(){
@@ -293,20 +320,40 @@ function resetUI(){
   $("deliver").classList.remove("on");
   renderStages();
 }
+function newTask(){
+  if(state.busy){toast("任务进行中，先取消再开新任务");return;}
+  state.taskId=null;state.project=null;state.pending=null;
+  resetUI();$("req").value="";$("req").focus();
+  toast("已开启新任务");
+}
+async function emergencyStop(){
+  const j=await apiFetch("/api/emergency-stop",{method:"POST"}).then(r=>r.json()).catch(()=>({}));
+  state.busy=false;state.taskId=null;
+  $("btnRun").disabled=false;$("btnRun").textContent=state.mode==="agent"?"交给 Agent":"开始铸造";
+  $("btnCancel").style.display="none";$("approval").classList.remove("show");state.pending=null;
+  resetUI();
+  toast("已紧急关停"+(j.stopped?`，结束 ${j.stopped} 个任务`:""));
+}
+let _escLast=0;
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape")return;
+  const now=Date.now();
+  if(now-_escLast<800){_escLast=0;emergencyStop();}else{_escLast=now;}
+});
 async function start(){
   const req=$("req").value.trim();
   if(!req){toast("先写需求");$("req").focus();return;}
   if(state.busy)return;
   if(!logoReady){toast("本地模型还没加载好，等指示灯变绿");return;}
-  state.busy=true;$("btnRun").disabled=true;$("btnRun").textContent="执行中…";
+  state.busy=true;$("btnRun").disabled=true;$("btnRun").textContent="执行中…";$("btnCancel").style.display="";
   resetUI();state.t0=Date.now();
   const level=document.querySelector(".lv.on").dataset.level;
   const isAgent=state.mode==="agent";
-  const r=await fetch(isAgent?"/api/agent":"/api/run",{method:"POST",headers:{"Content-Type":"application/json"},
+  const r=await apiFetch(isAgent?"/api/agent":"/api/run",{method:"POST",
     body:JSON.stringify(isAgent?{goal:req,level:level,policy:$("allowAll").checked?"auto":"ask"}
                                 :{requirement:req,language:$("lang").value,level:level})});
   const j=await r.json();
-  if(j.error){toast(j.error);state.busy=false;$("btnRun").disabled=false;$("btnRun").textContent=isAgent?"交给 Agent":"开始铸造";return;}
+  if(j.error){toast(j.error);state.busy=false;$("btnRun").disabled=false;$("btnRun").textContent=isAgent?"交给 Agent":"开始铸造";$("btnCancel").style.display="none";return;}
   state.taskId=j.id;state.agent=isAgent;listen(j.id);
 }
 function listen(id){
@@ -345,12 +392,12 @@ async function decide(d,all){
   const id=state.pending.id;state.pending=null;
   $("approval").classList.remove("show");
   if(all){$("allowAll").checked=true;}
-  await fetch("/api/agent/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id,decision:d,allow_all:all})});
+  await apiFetch("/api/agent/approve",{method:"POST",body:JSON.stringify({id:id,decision:d,allow_all:all})});
   addLog(d==="allow"?"✅ 已允许"+(all?"（之后全部允许）":""):"⛔ 已拒绝");
 }
 function finish(ev){
   state.busy=false;$("btnRun").disabled=false;$("btnRun").textContent=state.mode==="agent"?"交给 Agent":"开始铸造";
-  $("approval").classList.remove("show");state.pending=null;
+  $("btnCancel").style.display="none";$("approval").classList.remove("show");state.pending=null;
   const res=ev.result||JSON.parse(ev.detail||"{}");
   if(state.agent||state.mode==="agent"){
     if(!res||!res.workdir){addLog("Agent 失败："+(ev.message||""));toast("Agent 执行失败");return;}
@@ -388,8 +435,10 @@ function poll(){
 }
 let logoReady=false;
 $("req").addEventListener("input",e=>$("counter").textContent=e.target.value.length+" 字");
+$("lang").addEventListener("change",savePrefs);
+$("allowAll").addEventListener("change",savePrefs);
 document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const m={"CSV 统计分析工具":"写一个命令行工具，读取 CSV 文件，统计每个部门的平均工资和人数，支持 --file 参数，文件不存在或格式错误时给出友好提示。","批量重命名脚本":"写一个批量重命名脚本，按规则给指定目录下的文件加序号前缀，支持 --dry-run 预览、--pattern 过滤，并防止覆盖已有文件。","带测试的日期计算库":"写一个日期工具库，提供两个函数：计算两个日期之间的工作日数量和判断某天是否为节假日，要有完整单元测试。","命令行记账本":"写一个命令行记账本，数据存本地 JSON，支持添加、删除、列出、按月份汇总支出，输出对齐的表格。","文件去重工具":"写一个文件去重工具，扫描指定目录，按内容哈希找出重复文件，列出结果并支持 --delete 安全删除。"};$("req").value=m[c.textContent]||c.textContent;$("counter").textContent=$("req").value.length+" 字";});
-document.querySelectorAll(".lv").forEach(l=>l.onclick=()=>{document.querySelectorAll(".lv").forEach(x=>x.classList.remove("on"));l.classList.add("on");refreshLvDesc();});
+document.querySelectorAll(".lv").forEach(l=>l.onclick=()=>{document.querySelectorAll(".lv").forEach(x=>x.classList.remove("on"));l.classList.add("on");refreshLvDesc();savePrefs();});
 document.querySelectorAll(".mode").forEach(m=>m.onclick=()=>{
   if(state.busy){toast("正在跑，等这次结束再切模式");return;}
   document.querySelectorAll(".mode").forEach(x=>x.classList.remove("on"));m.classList.add("on");
@@ -401,27 +450,31 @@ document.querySelectorAll(".mode").forEach(m=>m.onclick=()=>{
   $("btnRun").textContent=ag?"交给 Agent":"开始铸造";
   $("footHint").innerHTML=ag?"Agent 的工作目录在 <b>projects/</b>：每步动手前都会先问你要不要批准，全部允许后就不再逐条打扰。":"生成物会落在 <b>projects/</b>：自动落盘 → 写单元测试 → 跑测试 → 按错误自修复 → 打包 zip。";
   refreshLvDesc();
+  savePrefs();
   $("tlTitleH3")&&($("tlTitleH3").textContent=ag?"Agent 运行轨迹":"铸造进度");
   $("deliver").classList.remove("on");
 });
 document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));t.classList.add("on");document.querySelectorAll(".pane").forEach(p=>p.classList.remove("on"));$("pane-"+t.dataset.pane).classList.add("on");});
 $("btnRun").onclick=start;
+$("btnNew").onclick=newTask;
+$("btnCancel").onclick=()=>{if(!state.taskId)return;apiFetch("/api/cancel",{method:"POST",body:JSON.stringify({id:state.taskId})}).then(()=>toast("已请求取消，当前步骤结束后停止"));};
 $("apDeny").onclick=()=>decide("deny",false);
 $("apAllow").onclick=()=>decide("allow",false);
 $("apAllowAll").onclick=()=>decide("allow",true);
-$("btnOpen").onclick=()=>fetch("/api/open?project="+encodeURIComponent(state.project),{method:"POST"}).then(()=>toast("已打开项目目录"));
-$("btnRunIt").onclick=()=>fetch("/api/run_file?project="+encodeURIComponent(state.project),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({entry:state.entry})}).then(r=>r.json()).then(j=>{document.querySelector('.tab[data-pane="tests"]').click();$("testOut").style.display="block";$("testOut").textContent=(j.output||j.error||"无输出")+"\n[退出码] "+(j.code??"-");});
+$("btnOpen").onclick=()=>apiFetch("/api/open?project="+encodeURIComponent(state.project),{method:"POST"}).then(()=>toast("已打开项目目录"));
+$("btnRunIt").onclick=()=>apiFetch("/api/run_file?project="+encodeURIComponent(state.project),{method:"POST",body:JSON.stringify({entry:state.entry,task_id:state.taskId})}).then(r=>r.json()).then(j=>{document.querySelector('.tab[data-pane="tests"]').click();$("testOut").style.display="block";$("testOut").textContent=(j.output||j.error||"无输出")+"\n[退出码] "+(j.code??"-");});
 $("btnModels").onclick=openModels;
 $("mClose").onclick=()=>{ $("modelModal").classList.remove("on"); clearInterval(modelTimer); };
 $("modelModal").onclick=e=>{ if(e.target.id==="modelModal"){ $("modelModal").classList.remove("on"); clearInterval(modelTimer); } };
-$("btnHud").onclick=()=>fetch("/api/hud/open",{method:"POST"}).then(()=>toast("悬浮窗已调出（右上角）"));
-$("btnReloadModel").onclick=()=>{fetch("/api/model/stop",{method:"POST"}).then(()=>fetch("/api/model",{method:"POST"})).then(()=>toast("正在重载模型"));};
+$("btnHud").onclick=()=>apiFetch("/api/hud/open",{method:"POST"}).then(()=>toast("悬浮窗已调出（右上角）"));
+$("btnReloadModel").onclick=()=>{apiFetch("/api/model/stop",{method:"POST"}).then(()=>apiFetch("/api/model",{method:"POST"})).then(()=>toast("正在重载模型"));};
 setInterval(poll,2500);setInterval(()=>{if(state.t0&&state.busy){$("elapsed").textContent=Math.round((Date.now()-state.t0)/1000)+"s";}},1000);
 let MODELS=null, modelTimer=null;
 async function openModels(){
   $("modelModal").classList.add("on");
-  $("mBody").innerHTML='<div class="empty">正在探测显卡与内存…</div>';
+  $("modelList").innerHTML='<div class="empty">正在探测显卡与内存…</div>';
   await refreshModels();
+  renderCfg();
   clearInterval(modelTimer);
   modelTimer=setInterval(async()=>{
     if(!$("modelModal").classList.contains("on")){clearInterval(modelTimer);return;}
@@ -431,9 +484,124 @@ async function openModels(){
 async function refreshModels(silent){
   try{
     const r=await fetch("/api/models");MODELS=await r.json();
-    if(MODELS.error){$("mBody").innerHTML=`<div class="empty">探测失败：${escapeHtml(MODELS.error)}</div>`;return;}
+    if(MODELS.error){$("modelList").innerHTML=`<div class="empty">探测失败：${escapeHtml(MODELS.error)}</div>`;return;}
     renderModels();
   }catch(e){ if(!silent)$("mBody").innerHTML='<div class="empty">无法连接服务</div>'; }
+}
+async function apiPost(url,body){
+  const r=await apiFetch(url,{method:"POST",body:JSON.stringify(body||{})});
+  return r.json();
+}
+function accountLoginHtml(){
+  return `<div class="cfg-row">
+    <input id="accName" placeholder="用户名（2–20 位）" autocomplete="username">
+    <input id="accPass" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">
+  </div>
+  <div class="cfg-row">
+    <button class="mbtn pri" id="btnLogin">登录</button>
+    <button class="mbtn" id="btnRegister">注册本机账号</button>
+    <span class="cfg-hint">账号只存本机，用来绑定偏好和导出档案。</span>
+  </div>`;
+}
+function accountLoggedIn(name){
+  return `<div class="cfg-row">已登录：<b>${escapeHtml(name)}</b></div>
+  <div class="cfg-row">
+    <button class="mbtn" id="btnExport">导出档案包</button>
+    <button class="mbtn" id="btnImport">导入档案包</button>
+    <button class="mbtn" id="btnLogout">退出</button>
+    <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+  </div>`;
+}
+function renderCfg(){
+  const cloud=MODELS.cloud||{};
+  const me=MODELS.me||state.user||null;
+  const mode=cloud.engine_mode==="cloud"?"cloud":"local";
+  $("#cfgPanel").innerHTML=`
+   <div class="cfg-sec">
+     <div class="cfg-title">推理来源</div>
+     <div class="cfg-row">
+       <label><input type="radio" name="engineMode" value="local" ${mode==="local"?"checked":""}> 本地模型（GGUF，跑在本机）</label>
+       <label><input type="radio" name="engineMode" value="cloud" ${mode==="cloud"?"checked":""}> 云端 API（OpenAI 兼容，如 DeepSeek）</label>
+     </div>
+     <div class="cloud-fields ${mode==="cloud"?"on":""}" id="cloudFields">
+       <div class="cfg-row">
+         <select id="cloudPreset">
+           <option value="deepseek">DeepSeek</option>
+           <option value="custom">自定义接口</option>
+         </select>
+         <input id="cloudModel" placeholder="模型名，如 deepseek-chat" value="${escapeHtml(cloud.cloud_model||"")}">
+       </div>
+       <div class="cfg-row">
+         <input id="cloudKey" type="password" placeholder="API Key（留空保留已存 Key）">
+         <input id="cloudBase" placeholder="https://api.deepseek.com" value="${escapeHtml(cloud.cloud_base_url||"")}">
+       </div>
+       <div class="cfg-row">
+         <button class="mbtn pri" id="btnCloudSave">保存配置</button>
+         <button class="mbtn" id="btnCloudTest">测试连接</button>
+         <span class="cfg-hint">Key 只存在本机配置文件，不会上传。</span>
+       </div>
+     </div>
+   </div>
+   <div class="cfg-sec">
+     <div class="cfg-title">本机账号与档案迁移</div>
+     ${me?accountLoggedIn(me):accountLoginHtml()}
+   </div>`;
+  bindCfg();
+}
+function bindCfg(){
+  document.querySelectorAll('input[name="engineMode"]').forEach(r=>r.onchange=()=>{
+    $("cloudFields").classList.toggle("on", r.value==="cloud");
+  });
+  const preset=$("cloudPreset");
+  if(preset)preset.onchange=()=>{
+    if(preset.value==="deepseek"){$("cloudBase").value="https://api.deepseek.com";$("cloudModel").value="deepseek-chat";}
+  };
+  $("btnCloudSave").onclick=async()=>{
+    const mode=document.querySelector('input[name="engineMode"]:checked').value;
+    const body={engine_mode:mode,cloud_api_key:$("cloudKey").value.trim(),cloud_base_url:$("cloudBase").value.trim(),cloud_model:$("cloudModel").value.trim()};
+    const j=await apiPost("/api/cloud-config",body);
+    if(j.error){toast(j.error);return;}
+    MODELS.cloud=j.cloud;toast("推理来源已保存");refreshModels(true);
+  };
+  $("btnCloudTest").onclick=async()=>{
+    const j=await apiPost("/api/cloud-test",{});
+    toast(j.ok?("连接成功："+(j.output||"ok")):("连接失败："+(j.error||"")));
+  };
+  if($("btnLogin"))$("btnLogin").onclick=()=>authAccount("login");
+  if($("btnRegister"))$("btnRegister").onclick=()=>authAccount("register");
+  if($("btnLogout"))$("btnLogout").onclick=async()=>{await apiPost("/api/account/logout",{});saveSession(null,null);MODELS.me=null;renderCfg();toast("已退出");};
+  if($("btnExport"))$("btnExport").onclick=exportProfile;
+  if($("btnImport"))$("btnImport").onclick=()=>$("importFile").click();
+  if($("importFile"))$("importFile").onchange=importProfile;
+}
+async function authAccount(kind){
+  const name=$("accName").value.trim(),pass=$("accPass").value;
+  if(!name||!pass){toast("填用户名和密码");return;}
+  const j=await apiPost(kind==="login"?"/api/account/login":"/api/account/register",{name,password:pass});
+  if(j.error){toast(j.error);return;}
+  saveSession(j.session,j.name);MODELS.me=j.name;renderCfg();toast("已"+(kind==="login"?"登录":"注册")+"："+j.name);
+}
+async function exportProfile(){
+  const j=await apiPost("/api/profile/export",{});
+  if(j.error){toast(j.error);return;}
+  const blob=new Blob([JSON.stringify(j.bundle,null,2)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=`codeforge-profile-${(MODELS.me||"profile")}.json`;
+  a.click();URL.revokeObjectURL(a.href);
+}
+function importProfile(e){
+  const f=e.target.files[0];if(!f)return;
+  const reader=new FileReader();
+  reader.onload=async()=>{
+    try{
+      const bundle=JSON.parse(reader.result);
+      const j=await apiPost("/api/profile/import",{bundle});
+      if(j.error){toast(j.error);return;}
+      saveSession(j.session,j.name);MODELS.me=j.name;await refreshModels();renderCfg();toast("已导入档案："+j.name);
+    }catch(err){toast("档案包解析失败");}
+  };
+  reader.readAsText(f);
 }
 function renderModels(){
   const hw=MODELS.hardware||{};
@@ -457,7 +625,7 @@ function renderModels(){
       <button class="mbtn ${m.current?'':'pri'}" ${dis} onclick="switchModel('${m.id}')">${label}</button>
     </div>`;
   }).join("");
-  $("mBody").innerHTML=rows;
+  $("modelList").innerHTML=rows;
   const sw=MODELS.switch||{};
   if(sw.phase&&sw.phase!=="idle"&&sw.phase!=="done"){
     const pct=Math.round(sw.pct||0);
@@ -473,11 +641,15 @@ async function switchModel(id){
   if(!m)return;
   if(!confirm(`切到 ${m.name} ${m.quant}（${m.size_gb} GB）？\n${m.installed?"本地已有，只需重启引擎。":"需要先从 ModelScope 下载。"}`))return;
   $("mBody").querySelectorAll("button").forEach(b=>b.disabled=true);
-  await fetch("/api/model/switch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id})});
+  await apiFetch("/api/model/switch",{method:"POST",body:JSON.stringify({id:id})});
   $("mFoot").innerHTML='<span style="color:#c4b5fd">已开始，下载/重启期间主界面会短暂不可用…</span>';
   setTimeout(()=>refreshModels(true),1500);
 }
 renderStages();poll();
+if(PREFS.language)$("lang").value=PREFS.language;
+if(PREFS.allowAll)$("allowAll").checked=true;
+if(PREFS.level){const _el=document.querySelector('.lv[data-level="'+PREFS.level+'"]');if(_el)_el.click();}
+if(PREFS.mode==="agent")document.querySelector('.mode[data-mode="agent"]').click();
 const _qs=new URLSearchParams(location.search);
 if(_qs.get("mode")==="agent")document.querySelector('.mode[data-mode="agent"]').click();
 if(_qs.get("models")==="1")openModels();

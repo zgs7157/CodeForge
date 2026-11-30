@@ -187,6 +187,12 @@ class Agent:
 
         from llm import SERVER
         for i in range(self.max_steps):
+            if self.cancelled:
+                summary = "任务已被用户取消"
+                self.emit("done", "fail", summary)
+                self.finish_report(summary)
+                return {"ok": False, "summary": summary, "steps": self.steps,
+                        "workdir": str(self.workdir)}
             ev_ctx = (self.history[-1]["content"].split("观察：")[-1] if i else "")
             self.emit("generate", "running", f"第 {i + 1}/{self.max_steps} 步：模型正在决策…")
             text = SERVER.chat([{"role": "system", "content": SYSTEM}] + self.history,

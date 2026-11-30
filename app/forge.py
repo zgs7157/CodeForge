@@ -116,6 +116,10 @@ class Forge:
     def log(self, message, **extra):
         self.emit("log", "info", message, **extra)
 
+    def _cancel_check(self) -> None:
+        if self.cancelled.is_set():
+            raise ForgeError("任务已被用户取消")
+
     def _llm(self, messages, max_tokens=2048):
         from llm import SERVER
         return SERVER.chat(messages, temperature=self.cfg["temp"],
@@ -753,6 +757,7 @@ sys.exit(0 if ok else 1)
 
     # ---------------------------------------------------------- 主流程
     def run(self) -> dict:
+        self._cancel_check()
         lang = self.detect_language()
         self.emit("plan", "ok", f"识别为 {LANGS.get(lang, lang)}，推理等级：{self.cfg['label']}")
         self.log(f"需求：{self.requirement}")
@@ -769,6 +774,7 @@ sys.exit(0 if ok else 1)
         rounds = 0
         while self.static_errors and rounds < max(1, self.cfg["repairs"]):
             rounds += 1
+            self._cancel_check()
             self.emit("static", "fail", f"静态检查发现 {len(self.static_errors)} 处错误，第 {rounds} 轮修复")
             if not self.repair("\n".join(self.static_errors), lang):
                 break
@@ -797,8 +803,9 @@ sys.exit(0 if ok else 1)
             if report["ok"]:
                 self.emit("test", "ok", f"测试通过：{report['total']} 个用例全绿", report["output"])
             for attempt in range(self.cfg["repairs"]):
-                if report["ok"] or self.cancelled.is_set():
+                if report["ok"]:
                     break
+                self._cancel_check()
                 if self.mechanical_fix(report["output"]):
                     report = self.run_tests()
                     self.test_report = report
@@ -838,6 +845,7 @@ sys.exit(0 if ok else 1)
         else:
             self.test_report = {"ok": True, "total": 0, "failed": 0, "output": "该类型不做自动测试，仅做静态检查"}
 
+        self._cancel_check()
         self.review(lang)
         zp = self.package(lang)
         elapsed = round(_now() - self.t0, 1)

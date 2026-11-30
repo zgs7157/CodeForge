@@ -5,6 +5,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ import forge
 import llm
 import agent as agent_mod
 import catalog as catalog_mod
+import accounts as accounts_mod
 from forge import Forge, LEVELS, LANGS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +34,76 @@ HTTP_PORT = int(os.environ.get("CODEFORGE_WEB_PORT", "8765"))
 TASKS: dict[str, dict] = {}
 AGENTS: dict[str, object] = {}
 APPROVALS: dict[str, dict] = {}
+SESSIONS: dict[str, str] = {}
 ENGINE = {"state": "idle", "message": "未启动", "model": ""}
+RUN_LOCK = threading.Lock()
+RUNNING = {"id": None}
+TOKEN_FILE = ROOT / ".auth_token"
+
+
+def _load_token() -> str:
+    """本机访问令牌：首次启动生成并落盘，写接口必须带 X-CodeForge-Token。"""
+    try:
+        t = TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if t:
+            return t
+    except Exception:
+        pass
+    t = secrets.token_urlsafe(24)
+    try:
+        TOKEN_FILE.write_text(t, encoding="utf-8")
+    except Exception:
+        pass
+    return t
+
+
+AUTH_TOKEN = _load_token()
+
+
+def _dangerous_hit(text: str) -> str | None:
+    """复用 Agent 模式的危险命令黑名单，命中返回命中的正则。"""
+    low = (text or "").lower()
+    for pat in agent_mod.DANGEROUS:
+        if re.search(pat, low, re.I):
+            return pat
+    return None
+
+
+def _prune_tasks() -> None:
+    """回收已结束的旧任务，避免 TASKS 字典和 SSE history 无限增长。"""
+    now = time.time()
+    stale = [tid for tid, t in TASKS.items()
+             if t.get("finished") and now - t.get("created", now) > 3600]
+    for tid in stale:
+        TASKS.pop(tid, None)
+    if len(TASKS) > 20:
+        for tid in sorted(TASKS, key=lambda x: TASKS[x].get("created", 0))[: len(TASKS) - 20]:
+            TASKS.pop(tid, None)
+
+
+CLOUD_KEYS = ("engine_mode", "cloud_api_key", "cloud_base_url", "cloud_model")
+
+
+def _cloud_config() -> dict:
+    cfg = llm.read_config()
+    return {k: cfg.get(k, "") for k in CLOUD_KEYS}
+
+
+def _update_cloud_config(body: dict) -> dict:
+    cfg = llm.read_config()
+    for k in CLOUD_KEYS:
+        if k in body and body[k] is not None:
+            if k == "cloud_api_key" and body[k] == "":
+                continue  # 留空不清掉已存的 Key
+            cfg[k] = body[k]
+    llm.save_config(cfg)
+    return _cloud_config()
+
+
+def _session_user(handler) -> str | None:
+    tok = handler.headers.get("X-CodeForge-Session") or ""
+    return SESSIONS.get(tok)
+
 
 # ---------------------------------------------------------------- 悬浮窗状态
 HUD = {"mode": "idle", "title": "", "step": 0, "total": 0, "message": "",
@@ -174,23 +245,27 @@ def run_task(task_id, requirement, language, level):
 
     hud_start("code", requirement, CODE_TOTAL)
     try:
-        if llm.health() is None:
-            q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
-            llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
-        f = Forge(requirement, language=language, level=level, emit=emit)
-        t["forge"] = f
-        result = f.run()
-        t["result"] = result
-        hud_finish("ok", f"铸造完成 · {result.get('elapsed', 0)}s · {result.get('level_label', '')}")
-        q.put({"phase": "result", "status": "ok", "message": "铸造完成", "result": result})
+        with RUN_LOCK:
+            RUNNING["id"] = task_id
+            if llm.health() is None:
+                q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
+                llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
+            f = Forge(requirement, language=language, level=level, emit=emit)
+            t["forge"] = f
+            result = f.run()
+            t["result"] = result
+            hud_finish("ok", f"铸造完成 · {result.get('elapsed', 0)}s · {result.get('level_label', '')}")
+            q.put({"phase": "result", "status": "ok", "message": "铸造完成", "result": result})
     except Exception as e:
         tb = traceback.format_exc()
         t["error"] = str(e)
         hud_finish("fail", "铸造出错：" + str(e)[:80])
         q.put({"phase": "error", "status": "fail", "message": str(e), "detail": tb[-2500:]})
     finally:
+        RUNNING["id"] = None
         t["finished"] = True
         q.put({"phase": "__end__", "status": "ok", "message": ""})
+        _prune_tasks()
 
 
 def run_agent(task_id, goal, level, policy):
@@ -232,24 +307,28 @@ def run_agent(task_id, goal, level, policy):
         return info.get("decision") == "allow"
 
     try:
-        if llm.health() is None:
-            q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
-            llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
-        ag = agent_mod.Agent(goal, level=level, emit=emit, approver=approver, policy=policy)
-        AGENTS[task_id] = ag
-        t["agent"] = ag
-        res = ag.run()
-        t["result"] = res
-        hud_finish("ok" if res.get("ok") else "fail", res.get("summary", "")[:110])
-        q.put({"phase": "result", "status": "ok", "message": "Agent 结束", "result": res})
+        with RUN_LOCK:
+            RUNNING["id"] = task_id
+            if llm.health() is None:
+                q.put({"phase": "log", "status": "info", "message": "推理引擎未就绪，先加载模型…"})
+                llm.SERVER.ensure(log=lambda m: q.put({"phase": "log", "status": "info", "message": m}))
+            ag = agent_mod.Agent(goal, level=level, emit=emit, approver=approver, policy=policy)
+            AGENTS[task_id] = ag
+            t["agent"] = ag
+            res = ag.run()
+            t["result"] = res
+            hud_finish("ok" if res.get("ok") else "fail", res.get("summary", "")[:110])
+            q.put({"phase": "result", "status": "ok", "message": "Agent 结束", "result": res})
     except Exception as e:
         tb = traceback.format_exc()
         t["error"] = str(e)
         hud_finish("fail", "Agent 出错：" + str(e)[:80])
         q.put({"phase": "error", "status": "fail", "message": str(e), "detail": tb[-2500:]})
     finally:
+        RUNNING["id"] = None
         t["finished"] = True
         q.put({"phase": "__end__", "status": "ok", "message": ""})
+        _prune_tasks()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -286,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _auth_ok(self) -> bool:
+        return secrets.compare_digest(self.headers.get("X-CodeForge-Token") or "", AUTH_TOKEN)
+
     # ------------------------------------------------------------ GET
     def do_GET(self):
         u = urlparse(self.path)
@@ -305,6 +387,16 @@ class Handler(BaseHTTPRequestHandler):
                     ctype = {"css": "text/css", "js": "application/javascript"}.get(f.suffix.lstrip("."), "text/plain")
                     return self.send_file_bytes(f.read_bytes(), ctype + "; charset=utf-8")
                 return self.send_json({"error": "not found"}, 404)
+            if path == "/api/boot":
+                return self.send_json({"token": AUTH_TOKEN, "version": "1.1"})
+            if path == "/api/tasks":
+                items = [{"id": k, "mode": v.get("mode", "code"),
+                          "requirement": v.get("requirement", ""),
+                          "finished": v.get("finished", False),
+                          "canceled": v.get("canceled", False),
+                          "created": v.get("created", 0)}
+                         for k, v in TASKS.items()]
+                return self.send_json({"tasks": items, "running": RUNNING["id"]})
             if path == "/api/models":
                 try:
                     data = catalog_mod.recommend()
@@ -312,7 +404,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": str(e)}, 500)
                 data["switch"] = SWITCH
                 data["engine"] = ENGINE
+                data["cloud"] = _cloud_config()
+                data["accounts"] = accounts_mod.list_names()
+                data["me"] = _session_user(self)
                 return self.send_json(data)
+            if path == "/api/account/me":
+                name = _session_user(self)
+                return self.send_json({"name": name, "settings": (accounts_mod.get_user(name) or {}).get("settings", {}) if name else {}})
             if path == "/api/hud":
                 snap = hud_snapshot()
                 snap["online"] = True
@@ -382,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
             if ev.get("phase") == "__end__":
                 return
             task["history"].append(ev)
+            if len(task["history"]) > 500:
+                task["history"] = task["history"][-500:]
             try:
                 self.wfile.write(b"data: " + json.dumps(ev, ensure_ascii=False).encode("utf-8") + b"\n\n")
                 self.wfile.flush()
@@ -420,17 +520,21 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         path, qs = u.path, parse_qs(u.query)
         try:
+            if not self._auth_ok():
+                return self.send_json({"error": "未授权：缺少或错误的本地访问令牌"}, 401)
             if path == "/api/run":
                 body = self.read_body()
                 req = (body.get("requirement") or "").strip()
                 if not req:
                     return self.send_json({"error": "需求不能为空"}, 400)
+                if RUN_LOCK.locked():
+                    return self.send_json({"error": "已有任务在运行，请等它结束再发起新任务"}, 409)
                 if ENGINE["state"] != "ready":
                     threading.Thread(target=engine_boot, daemon=True).start()
                 tid = uuid.uuid4().hex[:10]
                 TASKS[tid] = {"id": tid, "q": queue.Queue(), "history": [], "finished": False,
-                              "created": time.time(), "forge": None, "result": None,
-                              "requirement": req}
+                              "canceled": False, "created": time.time(), "forge": None,
+                              "result": None, "requirement": req}
                 threading.Thread(target=run_task,
                                  args=(tid, req, body.get("language") or "auto", body.get("level") or "standard"),
                                  daemon=True).start()
@@ -440,14 +544,102 @@ class Handler(BaseHTTPRequestHandler):
                 goal = (body.get("goal") or "").strip()
                 if not goal:
                     return self.send_json({"error": "目标不能为空"}, 400)
+                if RUN_LOCK.locked():
+                    return self.send_json({"error": "已有任务在运行，请等它结束再发起新任务"}, 409)
                 tid = uuid.uuid4().hex[:10]
                 TASKS[tid] = {"id": tid, "q": queue.Queue(), "history": [], "finished": False,
-                              "created": time.time(), "agent": None, "result": None,
-                              "requirement": goal, "mode": "agent"}
+                              "canceled": False, "created": time.time(), "agent": None,
+                              "result": None, "requirement": goal, "mode": "agent"}
                 threading.Thread(target=run_agent,
                                  args=(tid, goal, body.get("level") or "standard",
                                        body.get("policy") or "ask"), daemon=True).start()
                 return self.send_json({"id": tid})
+            if path == "/api/cancel":
+                body = self.read_body()
+                tid = (body.get("id") or "").strip()
+                t = TASKS.get(tid)
+                if not t:
+                    return self.send_json({"error": "任务不存在"}, 404)
+                t["canceled"] = True
+                if t.get("forge") is not None:
+                    t["forge"].cancelled.set()
+                ag = t.get("agent")
+                if ag is not None:
+                    ag.cancelled = True
+                return self.send_json({"ok": True})
+            if path == "/api/emergency-stop":
+                stopped = 0
+                for _, t in TASKS.items():
+                    if not t.get("finished"):
+                        t["canceled"] = True
+                        if t.get("forge") is not None:
+                            t["forge"].cancelled.set()
+                        ag = t.get("agent")
+                        if ag is not None:
+                            ag.cancelled = True
+                        stopped += 1
+                try:
+                    llm.SERVER.stop()
+                except Exception:
+                    pass
+                ENGINE.update({"state": "idle", "message": "已紧急关停", "model": ""})
+                return self.send_json({"ok": True, "stopped": stopped})
+            if path == "/api/account/register":
+                body = self.read_body()
+                try:
+                    name = accounts_mod.register(body.get("name"), body.get("password"))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                tok = secrets.token_urlsafe(16)
+                SESSIONS[tok] = name
+                return self.send_json({"ok": True, "name": name, "session": tok})
+            if path == "/api/account/login":
+                body = self.read_body()
+                if not accounts_mod.verify(body.get("name"), body.get("password")):
+                    return self.send_json({"error": "名字或密码不正确"}, 401)
+                name = body.get("name").strip()
+                tok = secrets.token_urlsafe(16)
+                SESSIONS[tok] = name
+                return self.send_json({"ok": True, "name": name, "session": tok})
+            if path == "/api/account/logout":
+                tok = self.headers.get("X-CodeForge-Session") or ""
+                SESSIONS.pop(tok, None)
+                return self.send_json({"ok": True})
+            if path == "/api/account/prefs":
+                name = _session_user(self)
+                if not name:
+                    return self.send_json({"error": "请先登录"}, 401)
+                accounts_mod.save_settings(name, self.read_body().get("prefs") or {})
+                return self.send_json({"ok": True})
+            if path == "/api/cloud-config":
+                cfg = _update_cloud_config(self.read_body())
+                return self.send_json({"ok": True, "cloud": cfg})
+            if path == "/api/cloud-test":
+                try:
+                    out = llm.SERVER.chat([{"role": "user", "content": "回复一个字：好"}],
+                                          max_tokens=8, temperature=0.0, timeout=30)
+                    return self.send_json({"ok": True, "output": (out or "")[:80]})
+                except Exception as e:
+                    return self.send_json({"ok": False, "error": str(e)[:400]}, 502)
+            if path == "/api/profile/export":
+                name = _session_user(self)
+                if not name:
+                    return self.send_json({"error": "请先登录再导出档案"}, 401)
+                bundle = accounts_mod.export_bundle(name, _cloud_config())
+                return self.send_json({"ok": True, "bundle": bundle})
+            if path == "/api/profile/import":
+                body = self.read_body()
+                bundle = body.get("bundle") if isinstance(body.get("bundle"), dict) else body
+                try:
+                    name = accounts_mod.import_bundle(bundle)
+                    cfg = bundle.get("config") or {}
+                    if cfg:
+                        _update_cloud_config(cfg)
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                tok = secrets.token_urlsafe(16)
+                SESSIONS[tok] = name
+                return self.send_json({"ok": True, "name": name, "session": tok})
             if path == "/api/agent/approve":
                 body = self.read_body()
                 rid = (body.get("id") or "").strip()
@@ -455,7 +647,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not info:
                     return self.send_json({"error": "该请求已失效"}, 404)
                 info["decision"] = "allow" if body.get("decision") == "allow" else "deny"
-                if body.get("allow_all"):
+                if info.get("kind", "agent") != "run_file" and body.get("allow_all"):
                     info["allow_all"] = True
                     ag = AGENTS.get(info.get("task"))
                     if ag is not None:
@@ -496,13 +688,42 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.read_body()
                 if not pdir:
                     return self.send_json({"error": "项目不存在"}, 404)
-                entry = body.get("entry") or "main.py"
+                entry = (body.get("entry") or "main.py").strip()
+                if "/" in entry or "\\" in entry or ".." in entry:
+                    return self.send_json({"error": "入口文件路径不合法"}, 400)
+                target = (pdir / entry).resolve()
+                if not str(target).startswith(str(pdir.resolve())) or not target.is_file():
+                    return self.send_json({"error": "入口文件不存在"}, 404)
                 if entry.endswith(".py"):
                     cmd = [sys.executable, "-X", "utf8", entry]
-                elif entry.endswith(".js"):
+                elif entry.endswith(".js") or entry.endswith(".mjs"):
                     cmd = ["node", entry]
                 else:
                     return self.send_json({"error": "该文件不支持直接运行"}, 400)
+                # 闸门一：危险命令黑名单扫描（复用 Agent 同一套规则）
+                try:
+                    src = target.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    src = ""
+                hit = _dangerous_hit(src)
+                if hit:
+                    return self.send_json(
+                        {"error": f"入口源码命中危险命令黑名单，已拦截：{hit}"}, 403)
+                # 闸门二：逐条审批，等用户在界面上允许后再执行
+                rid = uuid.uuid4().hex[:10]
+                ev = threading.Event()
+                APPROVALS[rid] = {"event": ev, "decision": None,
+                                  "kind": "run_file", "task": body.get("task_id")}
+                tid = (body.get("task_id") or "").strip()
+                if tid in TASKS:
+                    TASKS[tid]["q"].put({"phase": "approval", "status": "pending",
+                                         "message": f"请求试运行：{entry}",
+                                         "request": {"id": rid, "action": "run_file",
+                                                     "args": {"entry": entry}}})
+                ev.wait(timeout=120)
+                info = APPROVALS.pop(rid, {})
+                if info.get("decision") != "allow":
+                    return self.send_json({"ok": False, "error": "试运行已被拒绝或审批超时"}, 403)
                 try:
                     r = subprocess.run(cmd, cwd=str(pdir), capture_output=True, text=True,
                                        encoding="utf-8", errors="ignore", timeout=25)

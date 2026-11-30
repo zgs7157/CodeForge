@@ -36,6 +36,10 @@ def read_config() -> dict:
         "threads": 6,
         "port": PORT,
         "auto_start": True,
+        "engine_mode": "local",
+        "cloud_api_key": "",
+        "cloud_base_url": "https://api.deepseek.com",
+        "cloud_model": "deepseek-chat",
     }
     try:
         cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -51,6 +55,9 @@ def save_config(d: dict) -> None:
 
 def health(timeout: float = 2.5):
     """返回 None 表示没起来；返回 dict 表示健康。"""
+    cfg = read_config()
+    if cfg.get("engine_mode") == "cloud":
+        return {"status": "ok", "mode": "cloud"} if (cfg.get("cloud_api_key") or "").strip() else None
     try:
         with urllib.request.urlopen(BASE + "/health", timeout=timeout) as r:
             body = r.read().decode("utf-8", "ignore")
@@ -63,6 +70,9 @@ def health(timeout: float = 2.5):
 
 
 def model_names() -> list[str]:
+    cfg = read_config()
+    if cfg.get("engine_mode") == "cloud":
+        return [(cfg.get("cloud_model") or "deepseek-chat").strip()]
     try:
         with urllib.request.urlopen(BASE + "/v1/models", timeout=3) as r:
             data = json.loads(r.read().decode("utf-8", "ignore"))
@@ -246,4 +256,78 @@ class Server:
             raise LLMError(f"推理返回格式异常：{str(body)[:300]}")
 
 
-SERVER = Server()
+class CloudBackend:
+    """OpenAI 兼容云端接口（DeepSeek 等），不跑本地进程。"""
+
+    def ensure(self, log=print) -> str:
+        cfg = read_config()
+        if not (cfg.get("cloud_api_key") or "").strip():
+            raise LLMError("云端模式还没填 API Key")
+        return f"云端模型：{cfg.get('cloud_model') or 'deepseek-chat'}"
+
+    def warm(self, log=print) -> None:
+        return
+
+    def stop(self) -> None:
+        return
+
+    def chat(self, messages, temperature=0.2, top_p=0.9, max_tokens=2048,
+             stop=None, timeout=900) -> str:
+        cfg = read_config()
+        key = (cfg.get("cloud_api_key") or "").strip()
+        base = (cfg.get("cloud_base_url") or "https://api.deepseek.com").rstrip("/")
+        model = (cfg.get("cloud_model") or "deepseek-chat").strip()
+        if not key:
+            raise LLMError("云端模式还没填 API Key")
+        payload = {"messages": messages, "temperature": temperature,
+                   "max_tokens": max_tokens, "stream": False}
+        if stop:
+            payload["stop"] = stop
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            base + "/v1/chat/completions",
+            data=data,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = json.loads(r.read().decode("utf-8", "ignore"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:400]
+            raise LLMError(f"云端推理失败 HTTP {e.code}: {detail}")
+        except Exception as e:
+            raise LLMError(f"云端推理失败：{e}")
+        try:
+            return body["choices"][0]["message"]["content"]
+        except Exception:
+            raise LLMError(f"云端返回格式异常：{str(body)[:300]}")
+
+
+class Dispatcher:
+    """按配置把调用分发到本地 llama.cpp 或云端后端。"""
+
+    def __init__(self):
+        self.local = Server()
+        self.cloud = CloudBackend()
+
+    def _backend(self):
+        return self.cloud if read_config().get("engine_mode") == "cloud" else self.local
+
+    def ensure(self, log=print) -> str:
+        return self._backend().ensure(log=log)
+
+    def warm(self, log=print) -> None:
+        if read_config().get("engine_mode") != "cloud":
+            self.local.warm(log=log)
+
+    def stop(self) -> None:
+        if read_config().get("engine_mode") == "cloud":
+            return
+        self.local.stop()
+
+    def chat(self, messages, **kwargs) -> str:
+        return self._backend().chat(messages, **kwargs)
+
+
+SERVER = Dispatcher()
