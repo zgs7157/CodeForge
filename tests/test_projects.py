@@ -1,17 +1,20 @@
-"""项目列表、归档与名称校验单元测试。"""
+"""项目列表、归档与名称校验单元测试（对接 service 编排层）。"""
+import time
 from pathlib import Path
 
-import server
+import service
+
+SVC = service.SERVICE
 
 
 def test_valid_name_rules():
-    assert server._valid_name("demo-app")
-    assert server._valid_name("a")
-    assert not server._valid_name("")
-    assert not server._valid_name("../evil")
-    assert not server._valid_name("a/b")
-    assert not server._valid_name("a\\b")
-    assert not server._valid_name("x" * 41)
+    assert service._valid_name("demo-app")
+    assert service._valid_name("a")
+    assert not service._valid_name("")
+    assert not service._valid_name("../evil")
+    assert not service._valid_name("a/b")
+    assert not service._valid_name("a\\b")
+    assert not service._valid_name("x" * 41)
 
 
 def test_project_list_excludes_archive(monkeypatch, tmp_path):
@@ -24,12 +27,12 @@ def test_project_list_excludes_archive(monkeypatch, tmp_path):
     (projects / "beta.zip").write_bytes(b"x")
     (archive / "old").mkdir()
 
-    monkeypatch.setattr(server, "PROJECTS", projects)
-    monkeypatch.setattr(server, "ARCHIVE_DIR", archive)
+    monkeypatch.setattr(service, "PROJECTS", projects)
+    monkeypatch.setattr(service, "ARCHIVE_DIR", archive)
 
-    names = {p["name"] for p in server.project_list()}
+    names = {p["name"] for p in SVC.projects()}
     assert names == {"alpha", "beta"}
-    beta = next(p for p in server.project_list() if p["name"] == "beta")
+    beta = next(p for p in SVC.projects() if p["name"] == "beta")
     assert beta["zip"] is True
 
 
@@ -39,29 +42,27 @@ def test_archive_list(monkeypatch, tmp_path):
     archive.mkdir(parents=True)
     (archive / "old-one").mkdir()
 
-    monkeypatch.setattr(server, "PROJECTS", projects)
-    monkeypatch.setattr(server, "ARCHIVE_DIR", archive)
+    monkeypatch.setattr(service, "ARCHIVE_DIR", archive)
 
-    assert {p["name"] for p in server.archive_list()} == {"old-one"}
+    assert {p["name"] for p in SVC.archive()} == {"old-one"}
 
 
 def test_zip_for_keeps_trailing_dot_in_name():
     pdir = Path("projects/v1.2")
-    assert server._zip_for(pdir) == Path("projects/v1.2.zip")
+    assert service._zip_for(pdir) == Path("projects/v1.2.zip")
 
 
-def test_prune_keeps_running_tasks(monkeypatch):
-    import time as _time
-    now = _time.time()
-    monkeypatch.setattr(server, "TASKS", {
+def test_prune_keeps_running_tasks():
+    now = time.time()
+    SVC.tasks = {
         "done_old": {"finished": True, "created": now - 7200},
         "running_old": {"finished": False, "created": now - 7200},
         "done_recent": {"finished": True, "created": now},
-    })
-    server._prune_tasks()
-    assert "running_old" in server.TASKS
-    assert "done_old" not in server.TASKS
-    assert "done_recent" in server.TASKS
+    }
+    SVC._prune()
+    assert "running_old" in SVC.tasks
+    assert "done_old" not in SVC.tasks
+    assert "done_recent" in SVC.tasks
 
 
 def test_scan_sources_recurses_and_skips_env(tmp_path):
@@ -70,17 +71,16 @@ def test_scan_sources_recurses_and_skips_env(tmp_path):
     venv = tmp_path / ".venv"
     venv.mkdir()
     (venv / "skip.py").write_text("os.system('rm -rf /')", encoding="utf-8")
-    src = server._scan_project_sources(tmp_path)
+    src = service._scan_project_sources(tmp_path)
     assert "helper" in src
     assert "format c:" in src
     assert "rm -rf" not in src
 
 
 def test_public_cloud_masks_key(monkeypatch):
-    monkeypatch.setattr(server.llm, "read_config", lambda: {
+    monkeypatch.setattr(service.llm, "read_config", lambda: {
         "engine_mode": "cloud", "cloud_api_key": "secret-key",
         "cloud_base_url": "https://api.deepseek.com", "cloud_model": "deepseek-chat"})
-    pub = server._public_cloud()
+    pub = SVC.cloud_public()
     assert pub["cloud_api_key"] == "***"
     assert pub["cloud_base_url"] == "https://api.deepseek.com"
-

@@ -1,7 +1,7 @@
 """CodeForge 安全与核心逻辑单元测试。"""
 import agent
 import forge
-import server
+import service
 
 
 def test_parse_action_plain():
@@ -50,9 +50,9 @@ def test_forge_cancel_event():
         pass
 
 
-def test_server_blacklist():
-    assert server._dangerous_hit("os.system('format c: /q')")
-    assert server._dangerous_hit("print('hello world')") is None
+def test_service_blacklist():
+    assert service._dangerous_hit("os.system('format c: /q')")
+    assert service._dangerous_hit("print('hello world')") is None
 
 
 def test_levels_present():

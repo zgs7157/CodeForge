@@ -16,8 +16,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-PROJECTS_DIR = ROOT / "projects"
+from paths import APP_ROOT as ROOT, PROJECTS as PROJECTS_DIR
 PY = sys.executable
 
 MAX_STEPS = {"fast": 4, "standard": 6, "deep": 9, "ultra": 12}

@@ -13,11 +13,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-MODELS_DIR = ROOT / "models"
-LLAMA_DIR = ROOT / "llama"
-LOG_DIR = ROOT / "logs"
-CONFIG_FILE = ROOT / "config.json"
+from paths import (APP_ROOT as ROOT, MODELS_DIR, LLAMA_DIR, LOG_DIR,
+                    CONFIG_FILE)
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("CODEFORGE_PORT", "18080"))

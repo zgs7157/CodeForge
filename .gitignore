@@ -16,6 +16,7 @@ __pycache__/
 config.json
 .auth_token
 accounts.json
+.prefs.json
 app/_*.py
 docs/_*.py
 installer/_*.py

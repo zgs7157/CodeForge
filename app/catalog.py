@@ -14,9 +14,7 @@ from pathlib import Path
 
 import psutil
 
-ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / "models"
-CONFIG = ROOT / "config.json"
+from paths import APP_ROOT as ROOT, MODELS_DIR as MODELS, CONFIG_FILE as CONFIG
 
 # --------------------------------------------------------------- 探测
 

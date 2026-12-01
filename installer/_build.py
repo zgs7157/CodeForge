@@ -1,41 +1,46 @@
-"""打包安装程序：payload.zip + PyInstaller onefile。"""
+"""打包安装程序：payload.zip（CodeForge.exe + 图标）+ PyInstaller onefile 向导。
+
+链路（路线 C / Qt 原生）：
+  1. `_build_qt.py` 先产出 `dist/CodeForge.exe`（自包含 Python + Qt + 后端模块）；
+  2. 本脚本把该 exe 与 assets 打成 payload.zip；
+  3. PyInstaller 再把 installer.py 向导打成 `CodeForge-Setup.exe`，内嵌 payload.zip。
+
+引擎 llama.cpp 与 GGUF 模型体积大、外部部署，不打进包。
+"""
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(r"D:\APP\CodeForge")
+ROOT = Path(__file__).resolve().parent.parent
 INS = ROOT / "installer"
+DIST = INS / "dist"
+EXE = DIST / "CodeForge.exe"
+ASSETS = ROOT / "assets"
 PAYLOAD = INS / "payload.zip"
-
-SKIP_DIRS = {"projects", "logs", "models", "__pycache__", "installer", ".git"}
-SKIP_FILES = {"_c.js"}
 
 
 def build_payload():
+    if not EXE.exists():
+        raise SystemExit(f"缺少客户端 exe：{EXE}，请先运行 _build_qt.py")
     if PAYLOAD.exists():
         PAYLOAD.unlink()
     n = 0
     with zipfile.ZipFile(PAYLOAD, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for p in ROOT.rglob("*"):
-            if not p.is_file():
-                continue
-            rel = p.relative_to(ROOT)
-            if any(part in SKIP_DIRS for part in rel.parts):
-                continue
-            if p.name in SKIP_FILES or p.suffix == ".pyc" or p.name.startswith("_"):
-                continue
-            if p.suffix == ".gguf":
-                continue
-            z.write(p, rel.as_posix())
-            n += 1
+        z.write(EXE, "CodeForge.exe")
+        n += 1
+        if ASSETS.exists():
+            for p in ASSETS.iterdir():
+                if p.is_file():
+                    z.write(p, f"assets/{p.name}")
+                    n += 1
     print(f"payload.zip: {n} files, {PAYLOAD.stat().st_size/1e6:.1f} MB")
 
 
 def build_exe():
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
             "--name", "CodeForge-Setup",
-            "--icon", str(ROOT / "assets" / "codeforge.ico"),
+            "--icon", str(ASSETS / "codeforge.ico"),
             "--add-data", f"{PAYLOAD};.",
             "--distpath", str(INS / "dist"),
             "--workpath", str(INS / "build"),

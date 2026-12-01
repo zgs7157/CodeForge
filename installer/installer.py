@@ -21,8 +21,9 @@ from tkinter import filedialog, messagebox
 
 APP = "CodeForge"
 TITLE = "CodeForge 铸码工坊"
-VER = "1.1.1"
+VER = "1.2.0"
 DEFAULT_DIR = r"D:\APP\CodeForge"
+EXE_NAME = "CodeForge.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 PAYLOAD = HERE / "payload.zip"
 
@@ -100,23 +101,17 @@ def pick_model(hw, prefer_id=None):
 
 # ------------------------------------------------------------------ 安装动作
 def detect_running() -> list:
-    """返回正在运行的 CodeForge 组件名：引擎 / 服务 / 悬浮窗。"""
+    """返回正在运行的 CodeForge 组件：本地推理引擎。Qt 客户端关窗即退，无独立服务进程。"""
     found = []
     try:
         import psutil
         for p in psutil.process_iter(["name", "cmdline"]):
             try:
                 nm = (p.info.get("name") or "").lower()
-                cl = " ".join(p.info.get("cmdline") or [])
                 if nm == "llama-server.exe":
                     found.append(f"引擎 PID {p.pid}")
-                elif "hud.py" in cl and "python" in nm:
-                    found.append(f"悬浮窗 PID {p.pid}")
             except Exception:
                 continue
-        for c in psutil.net_connections(kind="inet"):
-            if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == 8765:
-                found.append(f"本地服务 PID {c.pid}")
     except Exception:
         out = subprocess.run(["tasklist", "/fi", "imagename eq llama-server.exe"], capture_output=True,
                              text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout
@@ -130,25 +125,17 @@ def stop_running(log=None):
         log("先关闭正在运行的 CodeForge…")
     subprocess.run(["taskkill", "/f", "/im", "llama-server.exe"], capture_output=True,
                    creationflags=subprocess.CREATE_NO_WINDOW)
-    ps = ("Get-NetTCPConnection -LocalPort 8765,8767 -ErrorAction SilentlyContinue | ForEach-Object "
-          "{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
-                   creationflags=subprocess.CREATE_NO_WINDOW)
-    ps2 = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*hud.py*' } | "
-           "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps2], capture_output=True,
-                   creationflags=subprocess.CREATE_NO_WINDOW)
     time.sleep(2)
 
 
-def make_shortcut(target_bat: Path, lnk: Path, icon: Path, desc: str):
+def make_shortcut(target_exe: Path, lnk: Path, icon: Path, desc: str):
     ps = (
         "$s=(New-Object -ComObject WScript.Shell);"
         f"$l=$s.CreateShortcut('{lnk}');"
-        f"$l.TargetPath='{target_bat}';"
-        f"$l.WorkingDirectory='{target_bat.parent}';"
+        f"$l.TargetPath='{target_exe}';"
+        f"$l.WorkingDirectory='{target_exe.parent}';"
         f"$l.IconLocation='{icon},0';"
-        "$l.WindowStyle=7;"
+        "$l.WindowStyle=1;"
         f"$l.Description='{desc}';"
         "$l.Save()"
     )
@@ -172,10 +159,6 @@ def write_uninstaller(target: Path, registry: bool = True):
         ":run",
         "echo 正在卸载 CodeForge...",
         "taskkill /f /im llama-server.exe >nul 2>nul",
-        'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765,8767 -ErrorAction SilentlyContinue '
-        '| ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"',
-        'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '
-        '\'*hud.py*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
         'powershell -NoProfile -Command "Remove-Item '
         "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CodeForge'"
         ' -Recurse -Force -ErrorAction SilentlyContinue"',
@@ -269,13 +252,13 @@ def do_install(target: Path, model: dict, opt_model: bool, opt_desktop: bool, op
     progress(0.96)
     log("建快捷方式 / 写卸载信息…")
     icon = target / "assets" / "codeforge.ico"
-    bat = target / "启动 CodeForge.bat"
+    exe = target / EXE_NAME
     desc = f"{TITLE} · 本地 AI 代码工坊 + 电脑 Agent"
     if opt_desktop:
-        make_shortcut(bat, Path(os.environ["USERPROFILE"]) / "Desktop" / f"{APP} 铸码工坊.lnk", icon, desc)
+        make_shortcut(exe, Path(os.environ["USERPROFILE"]) / "Desktop" / f"{APP} 铸码工坊.lnk", icon, desc)
     if opt_startmenu:
         sm = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs"
-        make_shortcut(bat, sm / f"{APP} 铸码工坊.lnk", icon, desc)
+        make_shortcut(exe, sm / f"{APP} 铸码工坊.lnk", icon, desc)
     write_uninstaller(target, registry=registry)
     progress(1.0)
     log("安装完成")
@@ -434,7 +417,7 @@ class Setup(tk.Tk):
         bar.pack(side="bottom", fill="x", padx=28, pady=18)
 
         def launch():
-            subprocess.Popen(["cmd", "/c", "start", "", str(target / "启动 CodeForge.bat")],
+            subprocess.Popen([str(target / EXE_NAME)], cwd=str(target),
                              creationflags=subprocess.DETACHED_PROCESS)
             self.destroy()
 

@@ -9,10 +9,8 @@ import hashlib
 import json
 import secrets
 import time
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-ACCOUNTS_FILE = ROOT / "accounts.json"
+from paths import ACCOUNTS_FILE
 
 MIN_NAME, MAX_NAME = 2, 20
 MIN_PASSWORD = 6
@@ -83,18 +81,16 @@ def save_settings(name: str, settings: dict) -> None:
 
 
 def export_bundle(name: str, config: dict) -> dict:
-    """生成可迁移的档案包：账号凭据 + 应用配置。"""
-    user = get_user(name)
-    if not user:
-        raise ValueError("账号不存在")
+    """生成可迁移的档案包：账号信息 + 应用配置。云端账号本机无哈希记录时只带名字与配置。"""
+    user = get_user(name) or {}
     return {
         "version": 1,
         "kind": "codeforge-profile",
         "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "user": {
             "name": name,
-            "salt": user["salt"],
-            "hash": user["hash"],
+            "salt": user.get("salt", ""),
+            "hash": user.get("hash", ""),
             "created": user.get("created", ""),
             "settings": user.get("settings", {}),
         },

@@ -15,8 +15,7 @@ import time
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-PROJECTS_DIR = ROOT / "projects"
+from paths import APP_ROOT as ROOT, PROJECTS as PROJECTS_DIR
 
 PY = sys.executable
 

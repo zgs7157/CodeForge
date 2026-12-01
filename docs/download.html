@@ -28,9 +28,9 @@
   <div class="wrap">
     <div class="eyebrow"><span class="dot"></span> 最新稳定版</div>
     <h1 style="font-size:clamp(28px,3.6vw,40px)">下载 CodeForge</h1>
-    <p class="lead" style="margin-bottom:0">Windows 安装包自带推理引擎与界面，装的时候按你的显存自动下载模型。</p>
+    <p class="lead" style="margin-bottom:0">Windows 原生 Qt 桌面客户端，自带界面与调度逻辑；安装时按你的显存自动下载模型。</p>
     <div class="note" style="margin-top:22px">
-      不想装客户端？直接用 <a href="https://4mkp9kkvkdfeh.doubaoapps.com/app/app_17ju6y5tx97" target="_blank" rel="noopener" style="color:#b8a4ff">网页版</a>：
+      另有云端 <a href="https://4mkp9kkvkdfeh.doubaoapps.com/app/app_17ju6y5tx97" target="_blank" rel="noopener" style="color:#b8a4ff">网页版</a>：
       云端运行，填名字和密码就能登录，重名会被直接拒绝。</div>
   </div>
 </header>
@@ -41,24 +41,24 @@
       <div class="dhead">
         <div>
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
-            <span class="vtag">v1.1.1</span>
-            <span style="color:var(--mut);font-size:13px">2026-11-30 发布</span>
+            <span class="vtag">v1.2.0</span>
+            <span style="color:var(--mut);font-size:13px">2026-12-02 发布</span>
           </div>
           <h3 style="margin:0 0 4px;font-size:19px">CodeForge-Setup.exe</h3>
           <p style="margin:0;color:var(--mut);font-size:13.5px">Windows 10 / 11 · x64 · 单文件安装包（不含模型）</p>
         </div>
-        <a class="btn btn-primary" href="https://github.com/zgs7157/CodeForge/releases/latest/download/CodeForge-Setup.exe">立即下载 · 56.8 MB</a>
+        <a class="btn btn-primary" href="https://github.com/zgs7157/CodeForge/releases/latest/download/CodeForge-Setup.exe">立即下载 · 约 60 MB</a>
       </div>
 
       <div class="kv">
-        <div><span>文件大小</span><b>56.8 MB</b></div>
-        <div><span>版本</span><b>1.1.1</b></div>
+        <div><span>文件大小</span><b>约 60 MB</b></div>
+        <div><span>版本</span><b>1.2.0</b></div>
         <div><span>许可</span><b>MIT</b></div>
         <div><span>需要</span><b>NVIDIA 6G 显存起</b></div>
       </div>
 
       <p style="color:var(--mut);font-size:13px;margin:14px 0 6px">SHA-256</p>
-      <pre>af1f57aead066168a3c49e4cc88a3b0bf1e2d97317bceae3a21cc7af5d8c2ec7</pre>
+      <pre>见该版本 Release 附件校验值</pre>
 
       <div class="note" style="margin-top:18px">
         Windows SmartScreen 可能提示「未知发布者」——因为这是未做代码签名的自编译程序。点「更多信息 → 仍要运行」即可；
@@ -78,7 +78,7 @@
           <div class="step"><div class="num">1</div><div><h4>运行安装包</h4><p>双击 CodeForge-Setup.exe。向导会先探测你的显卡与内存，自动选中合适的模型并标「← 推荐」，可手动改选。</p></div></div>
           <div class="step"><div class="num">2</div><div><h4>选目录与选项</h4><p>默认装到 <code class="inl">D:\APP\CodeForge</code>（选 C 盘会二次确认）。可勾选桌面快捷方式、开始菜单、是否安装时下载模型。</p></div></div>
           <div class="step"><div class="num">3</div><div><h4>等模型下完</h4><p>4.47 GB 的 7B 模型约几分钟（视网速）。不勾下载也行，首次启动后用界面「模型库」补上。</p></div></div>
-          <div class="step"><div class="num">4</div><div><h4>开始用</h4><p>完成页点「立即启动」。首次加载模型 20~40 秒，右上角指示灯变绿即可。</p></div></div>
+          <div class="step"><div class="num">4</div><div><h4>开始用</h4><p>完成页点「立即启动」。首次加载模型 20~40 秒，右上角指示灯变绿即可。客户端是原生窗口，没有常驻黑控制台，关主窗即退出。</p></div></div>
         </div>
       </div>
 
@@ -104,7 +104,7 @@
         <pre>CodeForge-Setup.exe --silent --dir=D:\APP\CodeForge
   [--model=qwen-coder-7b-q4] [--no-model]
   [--no-desktop] [--no-startmenu] [--no-reg]</pre>
-        <p style="margin:10px 0 0">装到已有安装的目录时会先自动关掉正在运行的引擎 / 服务 / 悬浮窗，避免文件被占用。</p>
+        <p style="margin:10px 0 0">装到已有安装的目录时会先自动关掉正在运行的引擎与悬浮窗，避免文件被占用。</p>
       </div>
       <div class="card">
         <h3><span class="ic">⌫</span>卸载</h3>
@@ -114,20 +114,18 @@
     </div>
 
     <div class="sec-head" style="margin-top:46px">
-      <h2>v1.1.1 更新内容</h2>
+      <h2>v1.2.0 更新内容</h2>
     </div>
     <div class="card">
-      <h3 style="margin-bottom:12px"><span class="ic">✦</span>改进与修复</h3>
+      <h3 style="margin-bottom:12px"><span class="ic">✦</span>新增</h3>
       <p style="color:#c9d0e0">
-        · 本机访问令牌不再由公开接口下发，改为随页面注入，写接口仍需携带令牌<br>
-        · 档案包导出剔除云端 API Key，仅保留接口地址与模型名，并提示凭据勿外传<br>
-        · 任务回收只清理已结束任务，不再误删运行中的任务<br>
-        · 试运行黑名单递归扫描项目内全部 .py / .js，覆盖被 import 的 helper<br>
-        · 修正项目 ZIP 命名，不再吃掉目录名末尾的点<br>
-        · 任务锁改为请求内非阻塞抢占，并发直接返回 409，结束后在线程内释放<br>
-        · 删除项目、批量清理需先登录；设置页注明账号仅保存偏好、不隔离项目<br>
-        · API Key 页新增 Kimi、智谱 GLM、通义千问、OpenAI、OpenRouter 预设<br>
-        · 修复未登录时点侧边栏账号区打不开设置的问题
+        · 界面由本地网页版重构为 PySide6 原生桌面窗口，去掉本地回环 HTTP 端口与独立浏览器进程<br>
+        · 主界面三栏布局：顶栏 + 项目侧栏 + 控制面板 + 结果区，延续旧网页版外观<br>
+        · 设置改为弹窗左导航五页：账号与档案 / 推理来源 / API Key / 通用 / 本地模型<br>
+        · 新增桌面悬浮窗：置顶显示当前任务目标、步号与进度条，可拖动，双击回主界面<br>
+        · 交付行新增试运行入口，经源码黑名单扫描与逐条审批后运行<br>
+        · 需求描述附提示词快捷 chips，阶段进度带实时计时<br>
+        · 统一可写数据路径，打包后项目 / 配置 / 偏好落在程序同级目录
       </p>
       <h3 style="margin:16px 0 10px"><span class="ic">✓</span>修复问题</h3>
       <p style="color:var(--mut)">修复了一些已知问题。</p>
