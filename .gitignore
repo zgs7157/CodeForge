@@ -26,3 +26,16 @@ installer/_*.ps1
 .vscode/
 .idea/
 *.log
+
+# Flutter / Android（安卓端）
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+android/build/
+**/build/
+android/.gradle/
+android/local.properties
+android/key.properties
+*.keystore
+*.jks

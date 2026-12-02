@@ -6,6 +6,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from app import service as service_mod
+from app import lan_server
 from app.qt import theme
 from app.qt.bridge import Bridge
 from app.qt.main_window import MainWindow
@@ -19,6 +20,12 @@ def run() -> int:
     bridge = Bridge()
     bridge.bind()
     service_mod.SERVICE.start_background()
+
+    # 拉起局域网 API 服务（供安卓 APP 的 LAN 模式对接）；起不来不阻断界面。
+    try:
+        lan_server.LAN.start()
+    except Exception as e:  # noqa: BLE001
+        bridge.toast.emit(f"局域网服务未启动：{e}")
 
     win = MainWindow(bridge)
     win.show()
