@@ -50,13 +50,6 @@ const List<CloudPreset> kCloudPresets = [
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: 'openai/gpt-4o-mini',
   ),
-  // 专用平台：用户自建的 CodeForge API 平台，地址与模型待平台就绪后回填。
-  CloudPreset(
-    id: 'selfhost',
-    label: '我的专用平台',
-    baseUrl: '',
-    defaultModel: '',
-  ),
   CloudPreset(
     id: 'custom',
     label: '自定义接口',

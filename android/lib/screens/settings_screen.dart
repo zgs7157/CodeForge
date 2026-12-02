@@ -165,10 +165,5 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _model,
           decoration: const InputDecoration(labelText: '模型名'),
         ),
-        if (_preset == 'selfhost') ...[
-          const SizedBox(height: 8),
-          const Text('专用平台由自建 API 平台提供，地址与模型待平台就绪后回填',
-              style: TextStyle(color: AppColors.muted, fontSize: 12)),
-        ],
       ];
 }

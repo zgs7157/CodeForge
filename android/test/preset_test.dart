@@ -8,12 +8,4 @@ void main() {
     expect(presetById('nope'), isNull);
     expect(kCloudPresets.last.id, 'custom');
   });
-
-  test('专用平台占位项地址与模型留空待回填', () {
-    final p = presetById('selfhost');
-    expect(p, isNotNull);
-    expect(p!.label, '我的专用平台');
-    expect(p.baseUrl, '');
-    expect(p.defaultModel, '');
-  });
 }

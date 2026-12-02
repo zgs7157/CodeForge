@@ -22,13 +22,10 @@ class CloudBackend implements ChatBackend {
 
   @override
   Future<String> chat(List<ChatMessage> history, String prompt) async {
-    // 优先使用专用平台下发的账号令牌，回退到手动填写的 API Key。
-    final credential = settings.accountToken.isNotEmpty
-        ? settings.accountToken.trim()
-        : settings.cloudApiKey.trim();
+    final key = settings.cloudApiKey.trim();
     final base = settings.cloudBaseUrl.trim();
     final model = settings.cloudModel.trim();
-    if (credential.isEmpty) throw BackendException('云端模式还没填 API Key 或登录账号');
+    if (key.isEmpty) throw BackendException('云端模式还没填 API Key');
     if (base.isEmpty) throw BackendException('请选择云端预设或填写接口地址');
     if (model.isEmpty) throw BackendException('请填写模型名');
 
@@ -52,7 +49,7 @@ class CloudBackend implements ChatBackend {
         Uri.parse(_endpoint(base)),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $credential',
+          'Authorization': 'Bearer $key',
         },
         body: body,
       ).timeout(const Duration(seconds: 120));

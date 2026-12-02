@@ -24,10 +24,6 @@ class SettingsStore {
   String cloudBaseUrl = '';
   String cloudModel = '';
 
-  // 专用平台账号预留：平台就绪后由登录流程写入；未对接前保持为空。
-  String accountName = '';
-  String accountToken = '';
-
   Future<void> load() async {
     _prefs ??= await SharedPreferences.getInstance();
     final p = _prefs!;
@@ -38,8 +34,6 @@ class SettingsStore {
     cloudApiKey = p.getString('cloud_api_key') ?? '';
     cloudBaseUrl = p.getString('cloud_base_url') ?? '';
     cloudModel = p.getString('cloud_model') ?? '';
-    accountName = p.getString('account_name') ?? '';
-    accountToken = p.getString('account_token') ?? '';
   }
 
   Future<void> _save() async {
@@ -51,8 +45,6 @@ class SettingsStore {
     await p.setString('cloud_api_key', cloudApiKey);
     await p.setString('cloud_base_url', cloudBaseUrl);
     await p.setString('cloud_model', cloudModel);
-    await p.setString('account_name', accountName);
-    await p.setString('account_token', accountToken);
   }
 
   Future<void> update({
@@ -63,8 +55,6 @@ class SettingsStore {
     String? cloudApiKey,
     String? cloudBaseUrl,
     String? cloudModel,
-    String? accountName,
-    String? accountToken,
   }) async {
     if (engineMode != null) this.engineMode = engineMode;
     if (lanHost != null) this.lanHost = lanHost.trim();
@@ -76,11 +66,6 @@ class SettingsStore {
     }
     if (cloudBaseUrl != null) this.cloudBaseUrl = cloudBaseUrl.trim();
     if (cloudModel != null) this.cloudModel = cloudModel.trim();
-    if (accountName != null) this.accountName = accountName.trim();
-    // 令牌留空不覆写，避免登出/清框把已存令牌抹掉。
-    if (accountToken != null && accountToken.isNotEmpty) {
-      this.accountToken = accountToken.trim();
-    }
     await _save();
   }
 
@@ -92,8 +77,6 @@ class SettingsStore {
         'cloud_base_url': cloudBaseUrl,
         'cloud_model': cloudModel,
         'cloud_api_key': cloudApiKey.isEmpty ? '' : '***',
-        'account_name': accountName,
-        'account_token': accountToken.isEmpty ? '' : '***',
       };
 
   @override
