@@ -75,10 +75,12 @@ class AccountPanel(QWidget):
         rv.setContentsMargins(0, 0, 0, 0)
         self.recover_hint = QLabel(
             "自助找回暂未开放：云端验证码校验有问题，邮箱找回这条路走不通。\n"
-            "请联系管理员重置 —— 管理员可在网页后台「用户管理」里直接给你\n"
-            "重置密码、修改用户名，改完用新密码登录即可。")
+            "需要重置密码或改用户名，请联系管理员：chenzeyu30@outlook.com\n"
+            "（管理员在网页后台「用户管理」里直接重置，改完用新密码登录即可。）")
         self.recover_hint.setObjectName("Muted")
         self.recover_hint.setWordWrap(True)
+        # 邮箱要能选中复制，别让用户手敲
+        self.recover_hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
         rv.addWidget(self.recover_hint)
         self.recover_box.setVisible(False)
         f.addRow(self.recover_box)
@@ -162,7 +164,8 @@ class AccountPanel(QWidget):
 
         keep = QLabel(
             "登录状态存在本机 .session.json，相当于一把钥匙：别删、别外发。"
-            "删掉它或重装系统后需要重新登录；真忘了密码只能请管理员在网页后台重置。")
+            "删掉它或重装系统后需要重新登录；真忘了密码只能请管理员重置"
+            "（chenzeyu30@outlook.com）。")
         keep.setObjectName("Dim")
         keep.setWordWrap(True)
         v.addWidget(keep)
