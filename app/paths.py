@@ -27,6 +27,7 @@ CONFIG_FILE = APP_ROOT / "config.json"
 PREFS_FILE = APP_ROOT / ".prefs.json"
 ACCOUNTS_FILE = APP_ROOT / "accounts.json"
 AUTH_TOKEN_FILE = APP_ROOT / ".auth_token"
+SESSION_FILE = APP_ROOT / ".session.json"   # 云端登录态缓存（关窗口重开免登录）
 
 # 外部部署的大体积资源（不打进 onefile）
 MODELS_DIR = APP_ROOT / "models"

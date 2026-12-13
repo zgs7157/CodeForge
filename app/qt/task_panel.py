@@ -100,6 +100,13 @@ class TaskPanel(QWidget):
         self.counter.setObjectName("Dim")
         v.addWidget(self.counter)
 
+        self.req_hint = QLabel("")
+        self.req_hint.setStyleSheet(f"color:{theme.WARN};font-size:12px;")
+        self.req_hint.setWordWrap(True)
+        self.req_hint.setVisible(False)
+        v.addWidget(self.req_hint)
+
+        v.addWidget(_label("示例需求（点一下自动填进上面的框）"))
         chips = QGridLayout()
         chips.setSpacing(6)
         positions = list(CHIP_PROMPTS.items())
@@ -213,6 +220,8 @@ class TaskPanel(QWidget):
 
         # 产物 / 测试 / 日志
         self.tabs = QTabWidget()
+        self.tabs.setMinimumHeight(240)
+        self.tabs.setDocumentMode(True)
         self.file_list = QListWidget()
         self.code_view = QTextEdit()
         self.code_view.setReadOnly(True)
@@ -330,7 +339,10 @@ class TaskPanel(QWidget):
                     "language": self.lang.currentData(), "allowAll": self.allow_all.isChecked()})
 
     def _count(self) -> None:
-        self.counter.setText(f"{len(self.req.toPlainText())} 字")
+        text = self.req.toPlainText()
+        self.counter.setText(f"{len(text)} 字")
+        if text.strip() and self.req_hint.isVisible():
+            self.req_hint.setVisible(False)
 
     def _apply_chip(self, prompt: str) -> None:
         self.req.setPlainText(prompt)
@@ -352,14 +364,22 @@ class TaskPanel(QWidget):
     def _start(self) -> None:
         req = self.req.toPlainText().strip()
         if not req:
+            self.req_hint.setText("先写需求，或点下面任意一个示例自动填入")
+            self.req_hint.setVisible(True)
+            self.req.setFocus()
             self.bridge.toast.emit("先写需求")
             return
         if self.busy:
+            self.req_hint.setText("任务进行中，先取消再开新任务")
+            self.req_hint.setVisible(True)
             self.bridge.toast.emit("任务进行中，先取消再开新任务")
             return
         if self.bridge.svc.engine.get("state") != "ready":
+            self.req_hint.setText("本地模型还没加载好，等右上角指示灯变绿再点")
+            self.req_hint.setVisible(True)
             self.bridge.toast.emit("本地模型还没加载好，等指示灯变绿")
             return
+        self.req_hint.setVisible(False)
 
         self._reset_run()
         self.busy = True

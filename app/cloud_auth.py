@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import re
 import time
@@ -23,8 +24,15 @@ TIMEOUT = 20
 
 _csrf_cache = {"token": "", "ts": 0.0}
 
-# 直连：绕过本机可能存在的代理环境变量，doubaoapps 域名可直连
-_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# 直连：绕过本机可能存在的代理环境变量，doubaoapps 域名可直连。
+# 必须带 cookie 罐：服务器下发 suda_web_did（设备号）与 suda-csrf-token，
+# 验证码记录是按设备号存档的，只手工塞 csrf 会让每次请求都像新设备，
+# 发码和绑定落在两条记录上，绑定就会回「验证码无效或已过期」。
+_cookies = http.cookiejar.CookieJar()
+_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPCookieProcessor(_cookies),
+)
 
 
 class CloudAuthError(Exception):
@@ -72,6 +80,21 @@ def _message(payload: dict, fallback: str) -> str:
     return payload.get("message") or fallback
 
 
+def _log(method: str, path: str, status: int, payload: dict) -> None:
+    """把每次账号请求的要素记到 logs/account.log，方便出问题时对时间线。"""
+    try:
+        import paths
+        log_dir = paths.APP_ROOT / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        names = ",".join(sorted(c.name for c in _cookies)) or "-"
+        line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')} {method} {path} -> {status}"
+                f" | msg={_message(payload, '')[:80]!r} | cookies={names}\n")
+        with open(log_dir / "account.log", "a", encoding="utf-8") as f:
+            f.write(line)
+    except Exception:  # noqa: BLE001 - 日志失败绝不影响主流程
+        pass
+
+
 def _request(method: str, path: str, body: dict | None = None,
              bearer: str | None = None, _retry: bool = True) -> tuple[int, dict]:
     token = _csrf()
@@ -81,7 +104,7 @@ def _request(method: str, path: str, body: dict | None = None,
         "Referer": WEB_BASE + "/",
         "Origin": ORIGIN,
         "X-Suda-Csrf-Token": token,
-        "Cookie": f"suda-csrf-token={token}",
+        # Cookie 交给 cookie 罐自动带上（csrf + suda_web_did），不要再手工覆盖
         "User-Agent": "CodeForge-Desktop",
     }
     if bearer:
@@ -92,14 +115,18 @@ def _request(method: str, path: str, body: dict | None = None,
     try:
         with _opener.open(req, timeout=TIMEOUT) as resp:
             raw = resp.read().decode("utf-8", errors="ignore")
-            return resp.status, _parse(raw)
+            payload = _parse(raw)
+            _log(method, path, resp.status, payload)
+            return resp.status, payload
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", errors="ignore")
         status = e.code
         if status == 403 and "csrf" in raw.lower() and _retry:
             _csrf_cache["token"] = ""
             return _request(method, path, body, bearer, _retry=False)
-        return status, _parse(raw)
+        payload = _parse(raw)
+        _log(method, path, status, payload)
+        return status, payload
     except Exception as e:  # noqa: BLE001
         raise CloudAuthError(f"账号服务器请求失败：{e}", 502)
 
@@ -153,9 +180,12 @@ def send_email_code(bearer: str, email: str) -> dict:
 
 
 def bind_email(bearer: str, email: str, code: str, current_password: str) -> dict:
-    status, payload = _request("POST", "/api/account/bind-email",
-                               {"email": email, "code": code,
-                                "currentPassword": current_password},
+    # 网页版实际提交 {email, verificationToken, currentPassword}：验证码字段名是
+    # verificationToken，不是 code。发 code 时后端当作没填，回「请输入验证码」。
+    body: dict = {"email": email, "currentPassword": current_password}
+    if code:
+        body["verificationToken"] = code
+    status, payload = _request("POST", "/api/account/bind-email", body,
                                bearer=bearer)
     return _require_ok(status, payload)
 

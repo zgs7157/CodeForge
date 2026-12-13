@@ -40,9 +40,15 @@ QPushButton {{
 QPushButton:hover {{ background: #222939; }}
 QPushButton:disabled {{ color: {DIM}; }}
 QPushButton#Primary {{
-    background: linear-gradient(135deg, {ACCENT}, #5b8cff 55%, {ACCENT2});
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 {ACCENT}, stop:0.55 #5b8cff, stop:1 {ACCENT2});
     border: 0; color: #fff; font-weight: 700;
 }}
+QPushButton#Primary:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #8f73ff, stop:0.55 #74a0ff, stop:1 #4fe0f5);
+}}
+QPushButton#Primary:disabled {{ color: rgba(255,255,255,.55); }}
 QPushButton#Nav {{
     background: transparent; border: 0; text-align: left;
     padding: 10px 12px; border-radius: 9px; color: {MUTED};
@@ -62,7 +68,17 @@ QLabel#Muted {{ color: {MUTED}; }}
 QLabel#Dim {{ color: {DIM}; }}
 QPlainTextEdit#Log, QTextEdit#Code {{ font-family: {MONO}; font-size: 12.5px; }}
 QProgressBar {{ background: {PANEL3}; border: 0; border-radius: 6px; height: 8px; }}
-QProgressBar::chunk {{ background: linear-gradient(135deg, {ACCENT}, {ACCENT2}); border-radius: 6px; }}
+QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                      stop:0 {ACCENT}, stop:1 {ACCENT2}); border-radius: 6px; }}
+
+/* ---- 标签页：修掉默认白边框与被压扁的标题 ---- */
+QTabWidget::pane {{ border: 1px solid {LINE_SOLID}; border-radius: 10px;
+                    background: {PANEL}; top: -1px; }}
+QTabBar {{ qproperty-drawBase: 0; }}
+QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 7px 16px;
+                border: 0; border-bottom: 2px solid transparent; min-height: 18px; }}
+QTabBar::tab:hover {{ color: {TEXT}; }}
+QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT}; }}
 QToolTip {{ background: {PANEL3}; color: {TEXT}; border: 1px solid {LINE_SOLID}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; }}
 QScrollBar::handle:vertical {{ background: #252a38; border-radius: 8px; }}
@@ -71,7 +87,8 @@ QScrollBar::handle:horizontal {{ background: #252a38; border-radius: 8px; }}
 
 /* ---- 对齐旧网页版部件 ---- */
 #TopBar {{ background: rgba(12,14,20,.72); border-bottom: 1px solid {LINE_SOLID}; }}
-#LogoMark {{ background: linear-gradient(135deg, {ACCENT}, {ACCENT2}); border: 0;
+#LogoMark {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+             stop:0 {ACCENT}, stop:1 {ACCENT2}); border: 0;
              border-radius: 8px; color: #fff; font-weight: 700; font-size: 15px; }}
 #LogoTitle {{ font-size: 15px; font-weight: 700; letter-spacing: .4px; }}
 #LogoSub {{ color: {DIM}; font-size: 12px; }}
@@ -82,11 +99,13 @@ QScrollBar::handle:horizontal {{ background: #252a38; border-radius: 8px; }}
 #SideNew:hover {{ border-color: rgba(124,92,255,.5); background: rgba(124,92,255,.1); }}
 #SideSec {{ color: {DIM}; font-size: 11px; padding: 12px 8px 4px; }}
 #UserRow {{ border-top: 1px solid {LINE_SOLID}; border-radius: 9px; }}
-#Avatar {{ background: linear-gradient(135deg, {ACCENT}, {ACCENT2}); border: 0;
+#Avatar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+           stop:0 {ACCENT}, stop:1 {ACCENT2}); border: 0;
            border-radius: 50%; color: #fff; font-size: 13px; }}
 #ModeCard, #LvCard {{ background: {PANEL2}; border: 1px solid {LINE_SOLID}; border-radius: 11px; }}
 #ModeCard:checked, #LvCard:checked {{ border-color: rgba(124,92,255,.85);
-    background: linear-gradient(180deg, rgba(124,92,255,.2), rgba(34,211,238,.05)); }}
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 rgba(124,92,255,.2), stop:1 rgba(34,211,238,.05)); }}
 #Chip {{ background: {PANEL2}; border: 1px solid {LINE_SOLID}; border-radius: 999px;
          color: {MUTED}; font-size: 11.5px; padding: 4px 10px; }}
 #Chip:hover {{ color: {TEXT}; border-color: rgba(124,92,255,.45); }}

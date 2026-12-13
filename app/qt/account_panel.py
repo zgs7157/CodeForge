@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget, QStackedWidget)
 
+from app import prefs
 from app.qt import theme
 from app.qt.bridge import Bridge
 
@@ -17,6 +18,8 @@ class AccountPanel(QWidget):
         super().__init__()
         self.bridge = bridge
         self._code_left = 0
+        self._email_ok = True   # 后端是否已配置邮件服务；False 时改走密码二次确认
+        self._checked = False   # 本次打开是否已后台校验过登录态
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick_code)
@@ -70,12 +73,10 @@ class AccountPanel(QWidget):
         self.recover_box = QWidget()
         rv = QVBoxLayout(self.recover_box)
         rv.setContentsMargins(0, 0, 0, 0)
-        self.le_rec_email = QLineEdit()
-        self.le_rec_email.setPlaceholderText("绑定邮箱")
-        self.btn_recover = QPushButton("按邮箱找回")
-        rv.addWidget(self.le_rec_email)
-        rv.addWidget(self.btn_recover)
-        self.recover_hint = QLabel("")
+        self.recover_hint = QLabel(
+            "自助找回暂未开放：云端验证码校验有问题，邮箱找回这条路走不通。\n"
+            "请联系管理员重置 —— 管理员可在网页后台「用户管理」里直接给你\n"
+            "重置密码、修改用户名，改完用新密码登录即可。")
         self.recover_hint.setObjectName("Muted")
         self.recover_hint.setWordWrap(True)
         rv.addWidget(self.recover_hint)
@@ -91,7 +92,11 @@ class AccountPanel(QWidget):
         self.btn_register.clicked.connect(lambda: self._auth("register"))
         self.btn_recover_toggle.clicked.connect(
             lambda: self.recover_box.setVisible(not self.recover_box.isVisible()))
-        self.btn_recover.clicked.connect(self._recover)
+        # 记住上次登录的用户名，省得连账号也忘
+        last = str(prefs.load().get("lastUser") or "")
+        if last:
+            self.le_name.setText(last)
+            self.le_pass.setFocus()
         return w
 
     def _build_logged(self) -> QWidget:
@@ -154,6 +159,13 @@ class AccountPanel(QWidget):
         row_out.addWidget(self.btn_import)
         row_out.addWidget(self.btn_logout)
         v.addLayout(row_out)
+
+        keep = QLabel(
+            "登录状态存在本机 .session.json，相当于一把钥匙：别删、别外发。"
+            "删掉它或重装系统后需要重新登录；真忘了密码只能请管理员在网页后台重置。")
+        keep.setObjectName("Dim")
+        keep.setWordWrap(True)
+        v.addWidget(keep)
         v.addStretch(1)
 
         self.btn_chg.clicked.connect(self._change_password)
@@ -170,11 +182,24 @@ class AccountPanel(QWidget):
         if svc.is_logged_in():
             self.stack.setCurrentIndex(1)
             self._fill_user()
+            if not self._checked:
+                # 恢复的登录态先用一次 me() 验活，令牌过期就退回登录页
+                self._checked = True
+                self.bridge.run(svc.refresh_me, on_ok=self._on_me_ok)
         else:
             self.stack.setCurrentIndex(0)
 
+    def _on_me_ok(self, user) -> None:
+        if user:
+            self._fill_user()
+            return
+        self.bridge.user_changed.emit()
+        self.refresh()
+
     def _fill_user(self) -> None:
         svc = self.bridge.svc
+        if not svc.session:
+            return
         user = svc.current_user or {}
         name = svc.session.get("name", "")
         admin = " · 管理员" if user.get("isAdmin") else ""
@@ -203,6 +228,11 @@ class AccountPanel(QWidget):
             on_ok=self._on_auth_ok, on_fail=self._on_fail)
 
     def _on_auth_ok(self, _res: dict) -> None:
+        name = self.le_name.text().strip()
+        if name:
+            p = prefs.load()
+            p["lastUser"] = name
+            prefs.save(p)
         self.bridge.svc.refresh_me()
         self.bridge.user_changed.emit()
         self.refresh()
@@ -246,17 +276,6 @@ class AccountPanel(QWidget):
         self.refresh()
         self.bridge.toast.emit("档案已导入：" + res.get("name", ""))
 
-    def _recover(self) -> None:
-        email = self.le_rec_email.text().strip()
-        if not email:
-            self.recover_hint.setText("请先填邮箱")
-            return
-        self.recover_hint.setText("正在发送…")
-        self.bridge.run(self.bridge.svc.recover, email,
-                         on_ok=lambda _r: self.recover_hint.setText(
-                             "若邮箱已绑定，找回链接已发送到该邮箱。"),
-                         on_fail=lambda e: self.recover_hint.setText(e))
-
     def _change_password(self) -> None:
         old, new, new2 = self.le_old.text(), self.le_new.text(), self.le_new2.text()
         if len(new) < 6:
@@ -283,7 +302,11 @@ class AccountPanel(QWidget):
         self.bridge.run(self.bridge.svc.send_email_code, email,
                         on_ok=self._on_code_ok, on_fail=self._on_fail)
 
-    def _on_code_ok(self, _r: dict) -> None:
+    def _on_code_ok(self, res: dict) -> None:
+        self._email_ok = bool(res.get("sent", True)) if isinstance(res, dict) else True
+        if not self._email_ok:
+            self._set_hint("服务器未开启邮件发送，直接填当前密码即可绑定")
+            return
         self._set_hint("")
         self._code_left = 60
         self.btn_send_code.setEnabled(False)
@@ -302,8 +325,11 @@ class AccountPanel(QWidget):
         email = self.le_bind_email.text().strip()
         code = self.le_bind_code.text().strip()
         passwd = self.le_bind_pass.text()
-        if not email or not code or not passwd:
-            self._set_hint("填邮箱、验证码和当前密码", True)
+        if not email or not passwd:
+            self._set_hint("填邮箱和当前密码", True)
+            return
+        if self._email_ok and not code:
+            self._set_hint("填邮箱收到的 6 位验证码", True)
             return
         self._set_hint("正在绑定…")
         self.bridge.run(self.bridge.svc.bind_email, email, code, passwd,

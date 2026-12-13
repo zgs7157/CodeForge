@@ -40,6 +40,7 @@ class Bridge(QObject):
         super().__init__()
         self.svc = svc or service_mod.SERVICE
         self._bound = False
+        self._workers: set[Worker] = set()
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self._poll_engine)
@@ -70,6 +71,14 @@ class Bridge(QObject):
             w.ok.connect(on_ok)
         if on_fail:
             w.fail.connect(on_fail)
-        w.finished.connect(w.deleteLater)
+        # 必须保留 Python 侧强引用：局部变量一回收，底层 QThread 会在运行中被析构，
+        # 表现为点击「开始铸造」后进程直接崩溃（0xc0000409）。任务结束后再释放。
+        self._workers.add(w)
+
+        def _drop() -> None:
+            self._workers.discard(w)
+            w.deleteLater()
+
+        w.finished.connect(_drop)
         w.start()
         return w

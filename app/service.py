@@ -35,6 +35,7 @@ import accounts as accounts_mod
 import cloud_auth
 from forge import Forge, LEVELS, LANGS
 
+import paths
 from paths import APP_ROOT as ROOT, PROJECTS, ARCHIVE_DIR
 
 CLOUD_KEYS = ("engine_mode", "cloud_api_key", "cloud_base_url", "cloud_model")
@@ -86,7 +87,7 @@ class AppService:
         self.switch = {"id": None, "phase": "idle", "pct": 0.0, "msg": ""}
         self.running = {"id": None}
         self.run_lock = threading.Lock()
-        self.session: dict | None = None  # {"name", "bearer", "user"}
+        self.session: dict | None = self._load_session()  # {"name", "bearer", "user"}
 
         # 界面层注入的回调
         self.on_event: Callable[[dict], None] = lambda ev: None
@@ -577,7 +578,35 @@ class AppService:
         user = res.get("user") or {}
         name = user.get("username") or res.get("name") or ""
         self.session = {"name": name, "bearer": token, "user": user}
+        self._save_session()
         return self.session
+
+    def _load_session(self) -> dict | None:
+        """启动时恢复上次的登录态；令牌失效由 refresh_me 负责清掉。"""
+        try:
+            if not paths.SESSION_FILE.exists():
+                return None
+            data = json.loads(paths.SESSION_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("bearer"):
+                return data
+        except Exception:  # noqa: BLE001 - 缓存坏了就当没登录
+            pass
+        return None
+
+    def _save_session(self) -> None:
+        try:
+            if self.session:
+                paths.SESSION_FILE.write_text(
+                    json.dumps(self.session, ensure_ascii=False), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _clear_session(self) -> None:
+        self.session = None
+        try:
+            paths.SESSION_FILE.unlink(missing_ok=True)
+        except Exception:  # noqa: BLE001
+            pass
 
     def login(self, username: str, password: str) -> dict:
         res = cloud_auth.login(username, password)
@@ -588,16 +617,20 @@ class AppService:
         return self._set_session(res)
 
     def logout(self) -> None:
-        self.session = None
+        self._clear_session()
 
     def refresh_me(self) -> dict | None:
         if not self.session:
             return None
         try:
             self.session["user"] = cloud_auth.me(self.session["bearer"])
-        except cloud_auth.CloudAuthError:
-            pass
-        return self.session.get("user")
+            self._save_session()
+        except cloud_auth.CloudAuthError as e:
+            # 令牌确实失效才清缓存，网络抖动不影响已登录状态
+            if getattr(e, "status", 0) in (401, 403):
+                self._clear_session()
+                return None
+        return self.session.get("user") if self.session else None
 
     def binding(self) -> dict:
         if not self.session:
@@ -621,8 +654,10 @@ class AppService:
         email = (email or "").strip()
         if not email:
             raise ValueError("请输入邮箱")
-        cloud_auth.send_email_code(self.session["bearer"], email)
-        return {"ok": True}
+        res = cloud_auth.send_email_code(self.session["bearer"], email)
+        # 后端在未配置邮件服务时返回 sent=False（此时改走密码二次确认）
+        return {"ok": True, "sent": bool(res.get("sent", True)),
+                "resendAfter": res.get("resendAfter") or 60}
 
     def bind_email(self, email: str, code: str, current_password: str) -> dict:
         if not self.session:
