@@ -4,7 +4,7 @@
 
 输入一句需求，它自己走完 **生成代码 → 静态检查 → 写单元测试 → 跑测试 → 按报错自修复 → 打包交付**；切到「电脑 Agent」模式，同一个模型就变成在你注视下动手干活的助手。
 
-[![Release](https://img.shields.io/badge/release-v1.2.0-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.2.1-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-22d3ee)](#系统要求)
 
