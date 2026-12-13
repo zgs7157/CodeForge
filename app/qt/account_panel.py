@@ -76,7 +76,7 @@ class AccountPanel(QWidget):
         self.recover_hint = QLabel(
             "自助找回暂未开放：云端验证码校验有问题，邮箱找回这条路走不通。\n"
             "需要重置密码或改用户名，请联系管理员：chenzeyu30@outlook.com\n"
-            "（管理员在网页后台「用户管理」里直接重置，改完用新密码登录即可。）")
+            "（管理员不一定 24 小时在线，发邮件说清用户名和情况即可，看到会处理。）")
         self.recover_hint.setObjectName("Muted")
         self.recover_hint.setWordWrap(True)
         # 邮箱要能选中复制，别让用户手敲

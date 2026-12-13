@@ -100,8 +100,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (_mode == EngineMode.lan) ..._lanSection(),
           if (_mode == EngineMode.cloud) ..._cloudSection(),
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _save,
+          ..._accountSection(),
+          const SizedBox(height: 16),
+          FilledButton(            onPressed: _save,
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -164,6 +165,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         TextField(
           controller: _model,
           decoration: const InputDecoration(labelText: '模型名'),
+        ),
+      ];
+
+  // 与电脑端保持同一口径：账号出问题只能找管理员，且管理员不是随时在线。
+  List<Widget> _accountSection() => [
+        _section('账号与找回'),
+        SelectableText(
+          '账号只在电脑端 CodeForge 使用，手机端不做登录。忘了用户名或密码，请发邮件给管理员：'
+          'chenzeyu30@outlook.com。管理员不一定 24 小时在线，发邮件说清用户名和遇到的问题即可，看到会处理；'
+          '重置后用新密码在电脑端重新登录。',
+          style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.6),
         ),
       ];
 }
