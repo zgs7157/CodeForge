@@ -1,6 +1,7 @@
 """云端账号代理单元测试：不打真实网络，用假 opener 校验请求头与错误映射。"""
 import io
 import json
+import http.cookiejar
 import urllib.error
 
 import cloud_auth as ca
@@ -45,6 +46,12 @@ def _hdr(req, name):
 
 def test_login_sends_csrf_and_bearer(monkeypatch):
     monkeypatch.setattr(ca, "_csrf_cache", {"token": "abc", "ts": 9e9})
+    # csrf 现在由 cookie 罐统一携带，这里换一个干净的罐验证它确实带走该 cookie
+    jar = http.cookiejar.CookieJar()
+    jar.set_cookie(http.cookiejar.Cookie(
+        0, "suda-csrf-token", "abc", None, False, "x", False, False,
+        "/", True, False, None, False, None, None, {}))
+    monkeypatch.setattr(ca, "_cookies", jar)
     opener = FakeOpener([FakeResp(200, {"token": "jwt", "user": {"username": "u"}})])
     monkeypatch.setattr(ca, "_opener", opener)
 
@@ -52,7 +59,9 @@ def test_login_sends_csrf_and_bearer(monkeypatch):
     assert res["token"] == "jwt"
     req = opener.requests[0]
     assert _hdr(req, "X-Suda-Csrf-Token") == "abc"
-    assert "suda-csrf-token=abc" in _hdr(req, "Cookie")
+    assert {c.name: c.value for c in ca._cookies}.get("suda-csrf-token") == "abc"
+    # 不再手工拼 Cookie 头，交给 HTTPCookieProcessor，避免盖掉 suda_web_did
+    assert _hdr(req, "Cookie") is None
     assert _hdr(req, "X-App-Auth-Token") is None
     assert json.loads(req.data) == {"username": "u", "password": "secret1"}
 
