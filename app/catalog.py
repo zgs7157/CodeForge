@@ -177,7 +177,7 @@ VRAM_OVERHEAD_MB = 620
 
 # 模型库分组：按厂商归类（Gemma 归到 Google，不按模型名首字母）
 VENDOR_RULES = (
-    ("gemma", "谷歌 Gemini"),
+    ("gemma", "谷歌 Gemini（Gemma）"),
     ("glm", "GLM"),
     ("deepseek", "DeepSeek"),
     ("qwen", "Qwen"),

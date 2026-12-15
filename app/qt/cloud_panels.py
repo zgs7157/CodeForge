@@ -332,7 +332,10 @@ class LocalModelPanel(QWidget):
             if vendor != current_vendor:
                 current_vendor = vendor
                 count = sum(1 for x in self._models if (x.get("vendor") or "其他") == vendor)
-                head = QListWidgetItem(f"{vendor}（{count}）")
+                if "（" in vendor:
+                    head = QListWidgetItem(f"{vendor} · {count} 个")
+                else:
+                    head = QListWidgetItem(f"{vendor}（{count}）")
                 head.setFlags(Qt.ItemIsEnabled)  # 分组标题不可选中
                 f = head.font()
                 f.setBold(True)

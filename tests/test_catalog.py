@@ -30,7 +30,7 @@ def test_recommend_shape():
 
 
 def test_vendor_grouping():
-    assert catalog.vendor_of({"id": "gemma3-4b-q4"}) == "谷歌 Gemini"
+    assert catalog.vendor_of({"id": "gemma3-4b-q4"}) == "谷歌 Gemini（Gemma）"
     assert catalog.vendor_of({"id": "glm4-9b-q4"}) == "GLM"
     assert catalog.vendor_of({"id": "deepseek-r1-7b-q4"}) == "DeepSeek"
     assert catalog.vendor_of({"id": "qwen3-8b-q4"}) == "Qwen"
