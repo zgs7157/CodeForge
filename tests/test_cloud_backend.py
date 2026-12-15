@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import llm
+import llm as llm  # conftest 已把 app/ 加入 sys.path
 
 
 def test_openai_url_no_double_version():
