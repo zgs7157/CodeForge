@@ -34,7 +34,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _apiKey = TextEditingController(); // 已存 Key 不回显
     _baseUrl = TextEditingController(text: _s.cloudBaseUrl);
     _model = TextEditingController(text: _s.cloudModel);
-    _preset = _s.cloudPresetId;
+    _preset = presetById(_s.cloudPresetId) == null
+        ? guessPresetId(_s.cloudBaseUrl)
+        : _s.cloudPresetId;
   }
 
   @override
@@ -56,6 +58,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (p.defaultModel.isNotEmpty) _model.text = p.defaultModel;
       }
     });
+  }
+
+  /// 当前接口会走哪种协议，和电脑端口径一致。
+  String _protocolLabel() {
+    if (presetById(_preset)?.anthropic == true ||
+        useAnthropic(_preset, _baseUrl.text, _model.text)) {
+      return 'Anthropic Messages';
+    }
+    return 'OpenAI 兼容';
   }
 
   Future<void> _save() async {
@@ -85,7 +96,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             groupValue: _mode,
             onChanged: (v) => setState(() => _mode = v!),
             title: const Text('云端 API'),
-            subtitle: const Text('外出时使用，直连 OpenAI 兼容接口'),
+            subtitle: const Text('外出时使用，直连 OpenAI 兼容或 Claude 接口'),
             activeColor: AppColors.accent,
           ),
           RadioListTile<EngineMode>(
@@ -164,7 +175,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 12),
         TextField(
           controller: _model,
-          decoration: const InputDecoration(labelText: '模型名'),
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: '模型名（可手填）'),
+        ),
+        const SizedBox(height: 8),
+        if ((presetById(_preset)?.models ?? const []).isNotEmpty)
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: presetById(_preset)!
+                .models
+                .map((m) => ActionChip(
+                      label: Text(m, style: const TextStyle(fontSize: 12)),
+                      onPressed: () => setState(() => _model.text = m),
+                    ))
+                .toList(),
+          ),
+        const SizedBox(height: 12),
+        Text(
+          '${presetById(_preset)?.note ?? '任意 OpenAI 兼容接口都可以填。'}\n'
+          '当前协议：${_protocolLabel()}；Key 只存在手机本地。',
+          style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.6),
         ),
       ];
 
