@@ -7,7 +7,7 @@ from app.qt import theme
 from app.qt.bridge import Bridge
 from app import prefs
 
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 
 
 class SettingsPanel(QWidget):

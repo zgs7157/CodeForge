@@ -5,6 +5,8 @@ API Key / 通用 / 本地模型）。三页各自独立刷新与保存，后端�
 """
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QRadioButton, QVBoxLayout, QWidget)
@@ -324,7 +326,19 @@ class LocalModelPanel(QWidget):
             f"内存 {hw.get('ram_gb', 0)} GB")
         self._models = data.get("models") or []
         self.model_list.clear()
+        current_vendor = ""
         for m in self._models:
+            vendor = m.get("vendor") or "其他"
+            if vendor != current_vendor:
+                current_vendor = vendor
+                count = sum(1 for x in self._models if (x.get("vendor") or "其他") == vendor)
+                head = QListWidgetItem(f"{vendor}（{count}）")
+                head.setFlags(Qt.ItemIsEnabled)  # 分组标题不可选中
+                f = head.font()
+                f.setBold(True)
+                head.setFont(f)
+                head.setForeground(QColor("#8b8b96"))
+                self.model_list.addItem(head)
             marks = []
             if m.get("current"):
                 marks.append("当前")
@@ -334,7 +348,7 @@ class LocalModelPanel(QWidget):
                 marks.append("已装")
             marks.append(_LOAD_MODE.get(m.get("load_mode"), ""))
             text = f"{m['name']} {m.get('quant', '')} · {m.get('size_gb', 0)} GB · {' / '.join(x for x in marks if x)}"
-            item = QListWidgetItem(text)
+            item = QListWidgetItem("    " + text)
             item.setData(0x0100, m["id"])
             self.model_list.addItem(item)
 

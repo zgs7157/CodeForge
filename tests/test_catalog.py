@@ -26,3 +26,21 @@ def test_recommend_shape():
     assert d["recommended"]
     assert len(d["models"]) == len(catalog.CATALOG)
     assert sum(1 for m in d["models"] if m["recommended"]) == 1
+    assert sum(v["count"] for v in d["vendors"]) == len(catalog.CATALOG)
+
+
+def test_vendor_grouping():
+    assert catalog.vendor_of({"id": "gemma3-4b-q4"}) == "谷歌 Gemini"
+    assert catalog.vendor_of({"id": "glm4-9b-q4"}) == "GLM"
+    assert catalog.vendor_of({"id": "deepseek-r1-7b-q4"}) == "DeepSeek"
+    assert catalog.vendor_of({"id": "qwen3-8b-q4"}) == "Qwen"
+    hw = {"gpu": None, "vram_mb": 6144, "ram_gb": 16.0, "ram_free_gb": 12.0,
+          "cpu": "test", "cores": 6, "disk_free_gb": 100.0}
+    vendors = [m["vendor"] for m in catalog.recommend(hw)["models"]]
+    # 同厂商必须连续，不能被打散成多段
+    seen, prev = set(), None
+    for v in vendors:
+        if v != prev:
+            assert v not in seen, v
+            seen.add(v)
+        prev = v

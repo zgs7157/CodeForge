@@ -175,6 +175,21 @@ CATALOG = [
 # 显存里还要留出图形界面/系统占用的余量
 VRAM_OVERHEAD_MB = 620
 
+# 模型库分组：按厂商归类（Gemma 归到 Google，不按模型名首字母）
+VENDOR_RULES = (
+    ("gemma", "谷歌 Gemini"),
+    ("glm", "GLM"),
+    ("deepseek", "DeepSeek"),
+    ("qwen", "Qwen"),
+)
+
+
+def vendor_of(entry) -> str:
+    for prefix, label in VENDOR_RULES:
+        if entry["id"].startswith(prefix):
+            return label
+    return "其他"
+
 
 def local_files() -> dict:
     out = {}
@@ -219,14 +234,24 @@ def recommend(hw=None) -> dict:
     for e in CATALOG:
         ev = evaluate(e, hw)
         rows.append({**{k: e[k] for k in ("id", "name", "params", "quant", "size_gb",
-                                           "quality", "repo", "file", "note")}, **ev})
+                                           "quality", "repo", "file", "note")},
+                     "vendor": vendor_of(e), **ev})
     usable = [r for r in rows if r["load_mode"] in ("full", "partial")]
     best = max(usable, key=lambda r: r["score"]) if usable else min(rows, key=lambda r: r["size_gb"])
     for r in rows:
         r["recommended"] = r["id"] == best["id"]
         r["current"] = Path(config_model()).name == r["file"] if config_model() else False
-    rows.sort(key=lambda r: (-r["score"], r["size_gb"]))
+    # 分组展示：同厂商排在一起，组内按得分降序；厂商顺序按各组最好成绩排
+    vendor_best = {}
+    for r in rows:
+        v = r["vendor"]
+        vendor_best[v] = max(vendor_best.get(v, 0), r["score"])
+    vendor_rank = {v: i for i, v in enumerate(
+        sorted(vendor_best, key=lambda v: -vendor_best[v]))}
+    rows.sort(key=lambda r: (vendor_rank.get(r["vendor"], 99), -r["score"], r["size_gb"]))
     return {"hardware": hw, "recommended": best["id"], "models": rows,
+            "vendors": [{"name": v, "count": sum(1 for r in rows if r["vendor"] == v)}
+                        for v in sorted(vendor_rank, key=vendor_rank.get)],
             "current_file": Path(config_model()).name if config_model() else ""}
 
 
