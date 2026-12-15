@@ -38,7 +38,8 @@ from forge import Forge, LEVELS, LANGS
 import paths
 from paths import APP_ROOT as ROOT, PROJECTS, ARCHIVE_DIR
 
-CLOUD_KEYS = ("engine_mode", "cloud_api_key", "cloud_base_url", "cloud_model")
+CLOUD_KEYS = ("engine_mode", "cloud_provider", "cloud_api_key",
+              "cloud_base_url", "cloud_model")
 
 CODE_TOTAL = 9
 CODE_STEPS = {"plan": 1, "generate": 2, "project": 3, "static": 4,

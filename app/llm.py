@@ -34,9 +34,10 @@ def read_config() -> dict:
         "port": PORT,
         "auto_start": True,
         "engine_mode": "local",
+        "cloud_provider": "deepseek",
         "cloud_api_key": "",
         "cloud_base_url": "https://api.deepseek.com",
-        "cloud_model": "deepseek-chat",
+        "cloud_model": "deepseek-v4-flash",
     }
     try:
         cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -69,7 +70,7 @@ def health(timeout: float = 2.5):
 def model_names() -> list[str]:
     cfg = read_config()
     if cfg.get("engine_mode") == "cloud":
-        return [(cfg.get("cloud_model") or "deepseek-chat").strip()]
+        return [(cfg.get("cloud_model") or "deepseek-v4-flash").strip()]
     try:
         with urllib.request.urlopen(BASE + "/v1/models", timeout=3) as r:
             data = json.loads(r.read().decode("utf-8", "ignore"))
@@ -253,14 +254,50 @@ class Server:
             raise LLMError(f"推理返回格式异常：{str(body)[:300]}")
 
 
+ANTHROPIC_VERSION = "2023-06-01"
+_ANTHROPIC_PROVIDERS = {"claude", "anthropic"}
+
+
+def is_anthropic(provider: str, base: str, model: str) -> bool:
+    """这次请求该走 Anthropic Messages 协议还是 OpenAI 兼容协议。"""
+    if (provider or "").strip().lower() in _ANTHROPIC_PROVIDERS:
+        return True
+    b = (base or "").lower()
+    if "api.anthropic.com" in b or b.rstrip("/").endswith("/anthropic"):
+        return True
+    return (model or "").lower().startswith("claude")
+
+
+def _openai_url(base: str) -> str:
+    """拼 chat/completions 地址：base 已经带 /v1、/v4、/openai 时不再重复加版本段。"""
+    b = (base or "https://api.deepseek.com").rstrip("/")
+    for tail in ("/v1", "/v4", "/openai", "/compatible-mode/v1"):
+        if b.endswith(tail):
+            return b + "/chat/completions"
+    return b + "/v1/chat/completions"
+
+
+def _anthropic_url(base: str) -> str:
+    b = (base or "https://api.anthropic.com").rstrip("/")
+    if b.endswith("/v1"):
+        return b + "/messages"
+    return b + "/v1/messages"
+
+
 class CloudBackend:
-    """OpenAI 兼容云端接口（DeepSeek 等），不跑本地进程。"""
+    """云端接口：OpenAI 兼容（DeepSeek / GLM / Qwen / Kimi / Gemini / OpenRouter…）
+    与 Anthropic Messages（Claude，以及走 /anthropic 端点的同类服务）。
+    """
 
     def ensure(self, log=print) -> str:
         cfg = read_config()
-        if not (cfg.get("cloud_api_key") or "").strip():
+        key = (cfg.get("cloud_api_key") or "").strip()
+        if not key:
             raise LLMError("云端模式还没填 API Key")
-        return f"云端模型：{cfg.get('cloud_model') or 'deepseek-chat'}"
+        proto = "Anthropic" if is_anthropic(
+            cfg.get("cloud_provider", ""), cfg.get("cloud_base_url", ""),
+            cfg.get("cloud_model", "")) else "OpenAI 兼容"
+        return f"云端模型：{cfg.get('cloud_model') or '-'}（{proto} 协议）"
 
     def warm(self, log=print) -> None:
         return
@@ -272,17 +309,27 @@ class CloudBackend:
              stop=None, timeout=900) -> str:
         cfg = read_config()
         key = (cfg.get("cloud_api_key") or "").strip()
-        base = (cfg.get("cloud_base_url") or "https://api.deepseek.com").rstrip("/")
-        model = (cfg.get("cloud_model") or "deepseek-chat").strip()
+        base = (cfg.get("cloud_base_url") or "https://api.deepseek.com").strip()
+        model = (cfg.get("cloud_model") or "deepseek-v4-flash").strip()
         if not key:
             raise LLMError("云端模式还没填 API Key")
-        payload = {"messages": messages, "temperature": temperature,
+        provider = cfg.get("cloud_provider", "")
+        if is_anthropic(provider, base, model):
+            return self._chat_anthropic(key, base, model, messages,
+                                        temperature, max_tokens, stop, timeout)
+        return self._chat_openai(key, base, model, messages,
+                                 temperature, top_p, max_tokens, stop, timeout)
+
+    # ---------------------------------------------------------- OpenAI 兼容
+    def _chat_openai(self, key, base, model, messages, temperature, top_p,
+                     max_tokens, stop, timeout) -> str:
+        payload = {"model": model, "messages": messages, "temperature": temperature,
                    "max_tokens": max_tokens, "stream": False}
         if stop:
             payload["stop"] = stop
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(
-            base + "/v1/chat/completions",
+            _openai_url(base),
             data=data,
             headers={"Content-Type": "application/json",
                      "Authorization": f"Bearer {key}"},
@@ -299,6 +346,54 @@ class CloudBackend:
             return body["choices"][0]["message"]["content"]
         except Exception:
             raise LLMError(f"云端返回格式异常：{str(body)[:300]}")
+
+    # ---------------------------------------------------------- Anthropic
+    def _chat_anthropic(self, key, base, model, messages, temperature,
+                        max_tokens, stop, timeout) -> str:
+        system_parts, turns = [], []
+        for m in messages or []:
+            role = (m.get("role") or "user").strip()
+            text = m.get("content") or ""
+            if role == "system":
+                system_parts.append(text)
+                continue
+            turns.append({"role": "assistant" if role == "assistant" else "user",
+                          "content": text})
+        if not turns:
+            raise LLMError("Anthropic 请求缺少用户消息")
+        # Anthropic 要求首条为 user：必要时补一句，避免 400
+        if turns[0]["role"] != "user":
+            turns.insert(0, {"role": "user", "content": "继续"})
+        payload = {"model": model, "max_tokens": max_tokens,
+                   "temperature": temperature, "messages": turns}
+        if system_parts:
+            payload["system"] = "\n\n".join(system_parts)
+        if stop:
+            payload["stop_sequences"] = stop if isinstance(stop, list) else [stop]
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            _anthropic_url(base),
+            data=data,
+            headers={"Content-Type": "application/json",
+                     "Accept": "application/json",
+                     "x-api-key": key,
+                     "anthropic-version": ANTHROPIC_VERSION},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = json.loads(r.read().decode("utf-8", "ignore"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:400]
+            raise LLMError(f"云端推理失败 HTTP {e.code}: {detail}")
+        except Exception as e:
+            raise LLMError(f"云端推理失败：{e}")
+        blocks = body.get("content")
+        if isinstance(blocks, list):
+            text = "".join(b.get("text", "") for b in blocks
+                           if isinstance(b, dict) and b.get("type") == "text")
+            if text:
+                return text
+        raise LLMError(f"云端返回格式异常：{str(body)[:300]}")
 
 
 class Dispatcher:

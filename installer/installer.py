@@ -21,7 +21,7 @@ from tkinter import filedialog, messagebox
 
 APP = "CodeForge"
 TITLE = "CodeForge 铸码工坊"
-VER = "1.2.3"
+VER = "1.2.4"
 DEFAULT_DIR = r"D:\APP\CodeForge"
 EXE_NAME = "CodeForge.exe"
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
