@@ -5,7 +5,7 @@
 输入一句需求，它自己走完 **生成代码 → 静态检查 → 写单元测试 → 跑测试 → 按报错自修复 → 打包交付**；切到「电脑 Agent」模式，同一个模型就变成在你注视下动手干活的助手。
 
 [![Release](https://img.shields.io/badge/release-v1.2.6-7c5cff)](https://github.com/zgs7157/CodeForge/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-22d3ee)](#系统要求)
 
 **下载：[CodeForge-Setup.exe](https://github.com/zgs7157/CodeForge/releases/latest/download/CodeForge-Setup.exe) · [官网与下载页](https://zgs7157.github.io/CodeForge/)**
@@ -106,4 +106,4 @@ docs/                  GitHub Pages 官网与下载页
 
 ## 许可
 
-[MIT](LICENSE) © 2026 zgs7157
+[MIT + NO CLAUDE（MITNC-1.0）](LICENSE) © 2026 zgs7157
